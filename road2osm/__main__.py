@@ -6,6 +6,8 @@
 
 import argparse
 import itertools
+import math
+import re
 import sys
 
 from . import recording, roughness, synthetic
@@ -29,6 +31,9 @@ def main(argv=None):
     where = commands.add_parser("where", help="print map links for places along the route")
     where.add_argument("recording", help="Sensor Logger zip or folder")
     where.add_argument("metres", nargs="+", type=float, help="distance from the start of the route, e.g. 8200")
+    find = commands.add_parser("find", help="tell how far along the route a place on the map is")
+    find.add_argument("recording", help="Sensor Logger zip or folder")
+    find.add_argument("places", nargs="+", help='"latitude, longitude" or an openstreetmap.org link, in quotes')
     commands.add_parser("example", help="write synthetic recordings to data/example")
     args = parser.parse_args(argv)
     if args.command in ("split", "score") and not args.length >= 10:
@@ -39,6 +44,8 @@ def main(argv=None):
     try:
         if args.command == "where":
             return _where(args.recording, args.metres)
+        if args.command == "find":
+            return _find(args.recording, args.places)
         return {"split": _split, "score": _score}[args.command](args.recordings, args.length)
     except recording.RecordingError as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -63,6 +70,31 @@ def _where(path, metres):
         lat, lon = route.coordinates(metre)
         print(f"{metre:.0f} m: https://www.openstreetmap.org/?mlat={lat:.5f}&mlon={lon:.5f}#map=18/{lat:.5f}/{lon:.5f}")
     return 0
+
+
+def _find(path, places):
+    points = []
+    for number, place in enumerate(places, 1):
+        match = re.search(r"#map=[\d.]+/(-?[\d.]+)/(-?[\d.]+)", place) or re.fullmatch(
+            r"\s*(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)\s*", place
+        )
+        if not match:
+            print(f'Error: place {number} is not "latitude, longitude" or an openstreetmap.org link', file=sys.stderr)
+            return 1
+        points.append((float(match[1]), float(match[2])))
+    route = Route(recording.load(path))
+    # Koordinat yazılmaz; bu çıktı rahatça paylaşılabilsin.
+    for number, point in enumerate(points, 1):
+        found = route.nearest(*point)
+        text = ", ".join(f"{metre:.0f} m ({offset:.0f} m off the line)" for metre, offset in found)
+        print(f"Place {number}: {text or 'not on the route'}")
+    return 0
+
+
+def _tilt(score):
+    if score.turning:
+        return "turn"
+    return "-" if math.isnan(score.tilt_deg) else f"{score.tilt_deg:.1f}°"
 
 
 def _bumpy(s):
@@ -125,12 +157,12 @@ def _score(paths, length):
                 f" (1 = same order, 0 = unrelated); pass {j + 1} scores are {ratio:.2f}x pass {i + 1}"
             )
 
-    print("\nScore (speed in km/h, tilt in degrees); higher is rougher, - means not measured")
+    print("\nScore (speed in km/h, tilt in degrees); higher is rougher, - means not measured, turn means a sharp turn hides the tilt")
     print("segment     metres" + "".join(f"  {f'pass {n}':>16}" for n in range(1, len(results) + 1)))
     for k in sorted(set().union(*results)):
         start = k * length
         end = min(start + length, route.length)
-        cells = (f"{r[k].value:.2f} ({r[k].speed_kmh:.0f}, {r[k].tilt_deg:.1f}°)" if k in r else "-" for r in results)
+        cells = (f"{r[k].value:.2f} ({r[k].speed_kmh:.0f}, {_tilt(r[k])})" if k in r else "-" for r in results)
         print(f"{k + 1:7d}  {start:4.0f}-{end:<5.0f}" + "".join(f"  {cell:>16}" for cell in cells))
     return 0
 

@@ -102,6 +102,17 @@ class RouteTest(Base):
             off = np.hypot(lat - recording.lat[i], (lon - recording.lon[i]) * np.cos(np.radians(lat)))
             self.assertLess(np.radians(off) * 6_371_000, 15)
 
+    def test_nearest_finds_every_pass_of_the_same_place(self):
+        def there_and_back(s):
+            return np.column_stack([1000 - np.abs(1000 - s), np.zeros_like(s)])
+
+        route = Route(self.make("car/1", length=2000, stop=None, path=there_and_back))
+        found = [metre for metre, _ in route.nearest(*route.coordinates(300))]
+        self.assertEqual(len(found), 2)
+        self.assertAlmostEqual(found[0], 300, delta=15)
+        self.assertAlmostEqual(found[1], 1700, delta=30)
+        self.assertEqual(route.nearest(41.0, -40.0), [])
+
     def test_no_sample_belongs_to_two_segments(self):
         recording = self.make("car/1")
         samples = np.concatenate([s.samples for s in Route(recording).split(recording)])

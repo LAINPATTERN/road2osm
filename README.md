@@ -73,13 +73,19 @@ To see where a segment is, get a map link for a distance along the route. The li
 python -m road2osm where data/car/pass1.zip 8200
 ```
 
+The other way round, `find` tells how far along the route a place is. Give it `"latitude, longitude"` or the address of an openstreetmap.org map centred on the place. Its output contains no coordinates:
+
+```
+python -m road2osm find data/car/pass1.zip "40.00415, -39.98672"
+```
+
 Tests: `python -m unittest`
 
 ### How the score works
 
 The score is the RMS vertical acceleration between 1 and 20 Hz, in m/s², scaled to a speed of 30 km/h. It assumes that shaking grows with the square root of speed, which holds for general roughness in a simple suspension model. Isolated potholes do not follow this rule exactly: a very slow pass can score too low. The assumption still has to be checked with real passes at different speeds.
 
-**Tilt** is shown next to the score: how much the car's nose and sides move up and down (RMS, in degrees), from the gyroscope. Slopes longer than about 20 m are removed. A car crossing a pothole slowly shakes little but still tilts, so tilt can show bad road that the score misses. Braking and leaning in curves also cause some tilt. It is not part of the score yet.
+**Tilt** is shown next to the score: how much the car's nose and sides move up and down (RMS, in degrees), from the gyroscope. Slopes longer than about 20 m are removed. A car crossing a pothole slowly shakes little but still tilts, so tilt can show bad road that the score misses. Sharp turns are left out and shown as `turn`. Braking and a sudden start of a slope still cause some tilt. It is not part of the score yet.
 
 ## Privacy
 

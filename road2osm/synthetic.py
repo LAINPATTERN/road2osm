@@ -40,6 +40,7 @@ def write_recording(
     roughness=None,
     handled_at=None,
     tilt=None,
+    turn=None,
 ):
     """Sensor Logger biçiminde Location, Accelerometer, Gravity ve Gyroscope dosyalarını yazar.
 
@@ -48,6 +49,7 @@ def write_recording(
     roughness: s metredeki pürüzü (30 km/sa hızda dikey RMS ivme) veren işlev.
     handled_at: telefonun elle çevrildiği an (saniye) ya da None.
     tilt: s metrede arabanın burnunun açısını (derece) veren işlev.
+    turn: s metrede arabanın yönünü (derece) veren işlev; yalnızca jiroskobu etkiler.
     Sarsıntı hızın kareköküyle artan gürültüdür; gerçek bir süspansiyon benzetimi değildir.
     """
     rng = np.random.default_rng(seed)
@@ -72,14 +74,15 @@ def write_recording(
     car = noise * [1.0, 1.0, 0.0]
     car[:, 2] = noise[:, 2] * level * np.sqrt(speed_kmh / 30) * moving
     # Telefon rastgele bir yönde durur.
-    turn, _ = np.linalg.qr(rng.normal(size=(3, 3)))
-    acc = car @ turn
-    gravity = np.tile(np.array([0, 0, 9.81]) @ turn, (len(acc_t), 1))
+    phone, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+    acc = car @ phone
+    gravity = np.tile(np.array([0, 0, 9.81]) @ phone, (len(acc_t), 1))
     turning = np.zeros((len(acc_t), 3))
     if tilt:
         turning[:, 1] = np.gradient(np.radians(tilt(at)), acc_t)
-    turning[:, 2] = 0.2 * np.sin(acc_t / 10)  # virajlar
-    gyro = turning @ turn + rng.normal(0, 0.01, (len(acc_t), 3))
+    if turn:
+        turning[:, 2] = np.gradient(np.radians(turn(at)), acc_t)
+    gyro = turning @ phone + rng.normal(0, 0.01, (len(acc_t), 3))
     if handled_at is not None:
         touched = np.abs(acc_t - handled_at) < 1
         acc[touched] *= 20

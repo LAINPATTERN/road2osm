@@ -86,6 +86,22 @@ class RoughnessTest(Base):
             self.assertAlmostEqual(result[2].tilt_deg, 2 / np.sqrt(2), delta=0.35)
             self.assertLess(result[0].tilt_deg, 0.3)
 
+    def test_sharp_turn_hides_tilt_but_gentle_curves_do_not(self):
+        # 300-315 metre arası U dönüşü ve o sırada eğilme; öncesi ve sonrası düz.
+        def heading(s):
+            return 180 * np.clip((s - 300) / 15, 0, 1) + 40 * np.sin(s / 60)
+
+        def lean(s):
+            return 5 * np.exp(-(((s - 307) / 5) ** 2))
+
+        recording = self.make("car/1", length=600, speed_kmh=10, stop=None, turn=heading, tilt=lean)
+        result = scores(Route(recording, 25), recording)
+        self.assertTrue(result[12].turning)
+        self.assertTrue(np.isnan(result[12].tilt_deg))
+        for k in (*range(1, 11), *range(14, 23)):
+            self.assertFalse(result[k].turning)
+            self.assertLess(result[k].tilt_deg, 0.3)
+
     def test_long_climb_is_not_tilt(self):
         climb = self.make("car/1", length=1000, stop=(550.0, 60.0), tilt=lambda s: 8 * np.sin(2 * np.pi * s / 400))
         result = scores(Route(climb), climb)

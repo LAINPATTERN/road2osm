@@ -74,6 +74,23 @@ class Route:
         lon = self._lon0 + np.degrees(x / (EARTH_RADIUS_M * np.cos(np.radians(self._lat0))))
         return float(lat), float(lon)
 
+    def nearest(self, lat, lon):
+        """Verilen noktanın rotaya en yakın yerleri: (metre, uzaklık) listesi.
+
+        Rota aynı yerden birden çok kez geçiyorsa her geçiş ayrı ayrı döner.
+        """
+        relative = self._to_xy(np.array([lat]), np.array([lon]))[0] - self.points[:-1]
+        along = np.clip((relative * self._directions).sum(axis=1), 0, self._lengths)
+        offset = np.linalg.norm(relative - along[:, None] * self._directions, axis=1)
+        found = []
+        for k in np.argsort(offset):
+            metre = float(self._starts[k] + along[k])
+            if offset[k] > MAX_OFFSET_M:
+                break
+            if all(abs(metre - other) > 100 for other, _ in found):
+                found.append((metre, float(offset[k])))
+        return sorted(found)
+
     def locate(self, recording):
         """Her GPS noktasının rota üzerindeki yerini (metre) verir; bulunamayan NaN olur.
 
