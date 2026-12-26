@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">road2osm</string>
+    <string name="record">Record</string>
+    <string name="mark">Mark</string>
+    <string name="car">Car</string>
+    <string name="car_loaded">Loaded car</string>
+    <string name="bicycle">Bicycle</string>
+    <string name="hold_to_stop">Hold to stop</string>
+    <string name="undo">Undo</string>
+    <string name="files">Files</string>
+    <string name="bump">Bump</string>
+    <string name="pothole">Pothole</string>
+    <string name="rough_road">Rough road</string>
+    <string name="rough_road_end">Rough road ends</string>
+    <string name="surface_change">Surface change</string>
+    <string name="waiting_gps">Waiting for GPS</string>
+    <string name="gps_accuracy">GPS ±%1$d m</string>
+    <string name="recording">Recording</string>
+    <string name="marking">Marking</string>
+    <string name="saved">Saved to Download/road2osm</string>
+    <string name="save_failed">Could not save; it will be tried again when the app opens</string>
+    <string name="need_location">Precise location is needed</string>
+    <string name="gps_off">Turn on location</string>
+    <string name="missing_sensor">This phone lacks a needed sensor</string>
+</resources>

@@ -7,11 +7,17 @@ Yerler koordinatla saklanır; böylece aynı yol ters yönde ya da başka bir ka
 açılınca da doğru yerde görünür. Dosya data/ içindedir ve depoya girmez.
 """
 
+import csv
+import io
 import json
 import os
 import threading
 import uuid
 from pathlib import Path
+
+import numpy as np
+
+from .recording import RecordingError, read, start_epoch, text_of
 
 KINDS = ("bump", "pothole", "surface change", "rough road", "turn", "waiting", "unsure", "rating")
 # Yola değil, o geçişe ait işaretler başka kayıtlarda gösterilmez.
@@ -29,15 +35,20 @@ class Store:
         self.path = Path(path)
         self._lock = threading.Lock()
 
-    def _read(self):
+    def _load(self):
         if not self.path.exists():
-            return []
-        return json.loads(self.path.read_text(encoding="utf-8"))["labels"]
+            return {"labels": [], "done": []}
+        return {"done": []} | json.loads(self.path.read_text(encoding="utf-8"))
 
-    def _write(self, labels):
+    def _read(self):
+        return self._load()["labels"]
+
+    def _write(self, labels, done=None):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(".tmp")
-        text = json.dumps({"version": 1, "labels": labels}, ensure_ascii=False, indent=1)
+        # done: telefondan gelip onaylanmış ya da silinmiş işaretler; bir daha gösterilmez.
+        done = self._load()["done"] if done is None else done
+        text = json.dumps({"version": 1, "labels": labels, "done": done}, ensure_ascii=False, indent=1)
         temporary.write_text(text, encoding="utf-8")
         os.replace(temporary, self.path)  # yarım kalan yazma eski işaretleri bozmasın
 
@@ -81,6 +92,34 @@ class Store:
             self._write(labels)
         return label["id"]
 
+    def finish(self, mark_id, undo=False):
+        """Telefondan gelen işareti onay bekleyenlerden çıkarır; undo ile geri koyar."""
+        with self._lock:
+            data = self._load()
+            done = [item for item in data["done"] if item != mark_id]
+            self._write(data["labels"], done if undo else [*done, mark_id])
+
+    def pending(self, route, item, files):
+        """Telefonda konmuş, henüz onaylanmamış işaretlerin bu rotadaki yerleri."""
+        with self._lock:
+            done = set(self._load()["done"])
+        found = []
+        for file in files:
+            try:
+                marks = read_marks(file)
+            except (RecordingError, OSError):
+                continue  # bozuk bir işaret dosyası incelemeyi engellemesin
+            for mark in marks:
+                if mark["id"] in done:
+                    continue
+                place = _mark_place(route, item, mark)
+                if place:
+                    found.append(
+                        {"id": mark["id"], "kind": mark["kind"], "value": None, "note": "", "pending": True}
+                        | {"start_m": round(place[0], 1), "end_m": round(place[1], 1)}
+                    )
+        return found
+
     def delete(self, label_id):
         with self._lock:
             labels = self._read()
@@ -98,6 +137,53 @@ class Store:
                     | {"start_m": round(start, 1), "end_m": round(end, 1)}
                 )
         return sorted(found, key=lambda label: label["start_m"])
+
+
+def read_marks(path):
+    """Telefon uygulamasının işaretleri; yerleri aynı telefonun GPS'inden basılan ana göre bulunur."""
+    gps = read(path, "Location.csv", ("latitude", "longitude"))
+    epoch = start_epoch(path, "Location.csv")
+    found = []
+    for row in csv.DictReader(io.StringIO(text_of(path, "Marks.csv") or "", newline="")):
+        try:
+            kind, start, end = row["kind"], float(row["seconds_elapsed"]), float(row["seconds_end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        end = max(start, end)
+        if kind not in KINDS or start < gps[0, 0] - 5 or start > gps[-1, 0] + 5:
+            continue  # GPS yokken basılmış; yeri bilinmiyor
+        places = [tuple(float(np.interp(t, gps[:, 0], gps[:, i])) for i in (1, 2)) for t in (start, end)]
+        found.append(
+            {
+                "id": f"mark:{Path(path).name}:{row['seconds_elapsed']}:{kind}",
+                "kind": kind,
+                "epochs": (epoch + start, epoch + end),
+                "places": places,
+            }
+        )
+    return found
+
+
+def _mark_place(route, item, mark):
+    """İşaretin rotadaki (başlangıç, bitiş) metresi ya da None.
+
+    İşaret bu kaydın sürüşünde konduysa rotanın aynı yerden ikinci geçişi saatle ayırt edilir.
+    """
+    located = route.locate(item)
+    known = np.isfinite(located)
+    result = []
+    for epoch, place in zip(mark["epochs"], mark["places"]):
+        choices = [metre for metre, _ in route.nearest(*place)]
+        if not choices:
+            return None
+        seconds = epoch - item.epoch
+        times = item.gps_t[known]
+        if len(times) and times[0] - 5 <= seconds <= times[-1] + 5:
+            expected = np.interp(seconds, times, located[known])
+            result.append(min(choices, key=lambda metre: abs(metre - expected)))
+        else:
+            result.append(min(choices))
+    return min(result), max(result)
 
 
 def _same(a, b):

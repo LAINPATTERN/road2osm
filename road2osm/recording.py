@@ -2,10 +2,11 @@
 # Copyright (C) 2026 Ejderhan Sarp Bayram
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Sensor Logger kayıtlarını (zip ya da açılmış klasör) okur.
+"""road2osm telefon uygulamasının ve Sensor Logger'ın kayıtlarını (zip ya da klasör) okur.
 
 Biçim: https://github.com/tszheichoi/awesome-sensor-logger
-Araç türü, kaydın içinde bulunduğu klasörün adından alınır:
+Araç türü telefon uygulamasının Metadata.csv dosyasından, o yoksa kaydın içinde
+bulunduğu klasörün adından alınır:
 data/car/pass1.zip, data/car-loaded/pass1.zip, data/bicycle/pass1.zip
 """
 
@@ -40,19 +41,21 @@ class Recording:
     # Yerçekimi (m/s²) ve dönme hızı (rad/s), acc_t anlarında; sensör kapalıysa None
     gravity: np.ndarray | None = None
     gyro: np.ndarray | None = None
+    # Kaydın başladığı an (1970'ten beri saniye); telefonun işaretlerini eşlemek için
+    epoch: float = float("nan")
 
 
 def load(path):
     path = Path(path)
     if not path.exists():
         raise RecordingError(f"{path}: no such recording")
-    vehicle = path.resolve().parent.name
-    if vehicle not in VEHICLES:
+    vehicle = vehicle_of(path)
+    if vehicle is None:
         raise RecordingError(
             f"{path}: the recording must be in a folder named one of: {', '.join(VEHICLES)}"
         )
-    gps = _read(path, "Location.csv", ("latitude", "longitude", "horizontalAccuracy"))
-    acc = _read(path, "Accelerometer.csv", ("x", "y", "z"))
+    gps = read(path, "Location.csv", ("latitude", "longitude", "horizontalAccuracy"))
+    acc = read(path, "Accelerometer.csv", ("x", "y", "z"))
     return Recording(
         name=path.stem if path.is_file() else path.name,
         vehicle=vehicle,
@@ -64,21 +67,45 @@ def load(path):
         acc=acc[:, 1:],
         gravity=_optional(path, "Gravity.csv", acc[:, 0]),
         gyro=_optional(path, "Gyroscope.csv", acc[:, 0]),
+        epoch=start_epoch(path, "Location.csv"),
     )
+
+
+def vehicle_of(path):
+    """Kaydın araç türü; bilinmiyorsa None."""
+    path = Path(path)
+    for name in (metadata(path).get("vehicle"), path.resolve().parent.name):
+        if name in VEHICLES:
+            return name
+    return None
+
+
+def metadata(path):
+    text = text_of(path, "Metadata.csv")
+    return next(csv.DictReader(io.StringIO(text or "", newline="")), None) or {}
+
+
+def start_epoch(path, filename):
+    """time (nanosaniye) ile seconds_elapsed farkından kaydın başlangıç anı."""
+    row = next(csv.DictReader(io.StringIO(text_of(path, filename) or "", newline="")), None)
+    try:
+        return int(row["time"]) / 1e9 - float(row["seconds_elapsed"])
+    except (KeyError, TypeError, ValueError):
+        return float("nan")
 
 
 def _optional(path, filename, at):
     """x, y, z sütunlarını `at` anlarına taşır; dosya yoksa None verir."""
-    if _text(path, filename) is None:
+    if text_of(path, filename) is None:
         return None
-    data = _read(path, filename, ("x", "y", "z"))
+    data = read(path, filename, ("x", "y", "z"))
     return np.column_stack([np.interp(at, data[:, 0], data[:, i]) for i in (1, 2, 3)])
 
 
-def _read(path, filename, columns):
+def read(path, filename, columns):
     """İstenen sütunları okur; ilk sütun seconds_elapsed olur, satırlar ona göre sıralanır."""
     columns = ("seconds_elapsed", *columns)
-    text = _text(path, filename)
+    text = text_of(path, filename)
     if text is None:
         raise RecordingError(f"{path}: {filename} is missing; was this sensor enabled in the app?")
     reader = csv.DictReader(io.StringIO(text, newline=""))
@@ -100,7 +127,7 @@ def _read(path, filename, columns):
     return data
 
 
-def _text(path, filename):
+def text_of(path, filename):
     """Dosyanın içeriği; kayıtta o dosya yoksa None."""
     try:
         if path.is_dir():

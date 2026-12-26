@@ -50,7 +50,20 @@ python -m road2osm example
 python -m road2osm score data/example/car/pass1 data/example/car/pass2
 ```
 
-For your own recordings, use [Sensor Logger](https://www.tszheichoi.com/sensorlogger) with the Accelerometer, Gravity, Gyroscope and Location sensors enabled, and export as zip. Put the phone in the same place every time, on a surface where it does not slide. Save each file in the folder of its vehicle type:
+### Phone app
+
+`android/` holds a small Android app (Android 10 or newer) with two modes:
+
+- **Record** runs on the phone that lies still in the vehicle. Choose the vehicle, start, and do not touch it until the end; the screen can be off.
+- **Mark** runs on a passenger's phone. A tap marks a bump, pothole or surface change; *Rough road* is tapped once where it starts and once where it ends.
+
+Both save a zip in `Download/road2osm` on the phone. Copy it anywhere under `data/`, for example `data/phone/`; the vehicle type is stored inside. Marks appear in the review app as *New*: drag each one to the right place on the chart, then press its label to accept it, or delete it.
+
+The app has no internet permission, so it cannot send recordings anywhere by itself. To build it, install the Android SDK and run `./gradlew assembleDebug` in `android/`. It has not been tested on a drive yet.
+
+### Sensor Logger
+
+Recordings from other tools work too. Use [Sensor Logger](https://www.tszheichoi.com/sensorlogger) with the Accelerometer, Gravity, Gyroscope and Location sensors enabled, and export as zip. Put the phone in the same place every time, on a surface where it does not slide. Save each file in the folder of its vehicle type:
 
 | Folder | Vehicle |
 | --- | --- |
@@ -90,6 +103,7 @@ python -m road2osm app
 Opens a page in the browser with the recordings in `data/`: a map, charts along the route, labels and by-eye ratings.
 
 - Click or drag on the chart, or click the map, to pick a place; then choose a label or press its number.
+- Drag a label above the chart to move it.
 - Scroll to zoom the chart, hold Shift to move along it.
 - **Rate** hides the scores while you rate the surface of each 100 m by eye:
 

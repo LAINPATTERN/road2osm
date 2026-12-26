@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="record">Kaydet</string>
+    <string name="mark">İşaretle</string>
+    <string name="car">Araba</string>
+    <string name="car_loaded">Yüklü araba</string>
+    <string name="bicycle">Bisiklet</string>
+    <string name="hold_to_stop">Durdurmak için basılı tut</string>
+    <string name="undo">Geri al</string>
+    <string name="files">Dosyalar</string>
+    <string name="bump">Kasis</string>
+    <string name="pothole">Çukur</string>
+    <string name="rough_road">Kötü yol</string>
+    <string name="rough_road_end">Kötü yol bitti</string>
+    <string name="surface_change">Yol geçişi</string>
+    <string name="waiting_gps">GPS bekleniyor</string>
+    <string name="gps_accuracy">GPS ±%1$d m</string>
+    <string name="recording">Kaydediliyor</string>
+    <string name="marking">İşaretleniyor</string>
+    <string name="saved">Download/road2osm klasörüne kaydedildi</string>
+    <string name="save_failed">Kaydedilemedi, uygulama açılınca yeniden denenecek</string>
+    <string name="need_location">Kesin konum izni gerekli</string>
+    <string name="gps_off">Konumu aç</string>
+    <string name="missing_sensor">Bu telefonda gerekli bir sensör yok</string>
+</resources>

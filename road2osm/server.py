@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, self.server.library.review(names, length))
         if url.path == "/api/labels":
             name = query.get("id", [""])[0]
-            return self._send(200, self.server.labels.on_route(self.server.library.route(name), name))
+            return self._send(200, self._labels(self.server.library.route(name), name))
         file = FILES.get("/index.html" if url.path == "/" else url.path)
         if file is None:
             return self._send(404, {"error": "not found"})
@@ -100,14 +100,24 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "bad request"})
         name = str(data.get("recording", ""))
         route = self.server.library.route(name)
+        label_id = None
+        mark = data.get("mark")  # telefondan gelen işaret onaylanıyor ya da siliniyor
         if url.path == "/api/labels":
             label_id = self.server.labels.save(route, name, data)
+            if isinstance(mark, str):
+                self.server.labels.finish(mark)
+        elif url.path == "/api/marks" and isinstance(mark, str):
+            self.server.labels.finish(mark, undo=data.get("undo") is True)
         elif url.path == "/api/labels/delete":
-            label_id = None
             self.server.labels.delete(data.get("id"))
         else:
             return self._send(404, {"error": "not found"})
-        self._send(200, {"id": label_id, "labels": self.server.labels.on_route(route, name)})
+        self._send(200, {"id": label_id, "labels": self._labels(route, name)})
+
+    def _labels(self, route, name):
+        server = self.server
+        waiting = server.labels.pending(route, server.library.load(name), server.library.mark_files())
+        return sorted(server.labels.on_route(route, name) + waiting, key=lambda label: label["start_m"])
 
     def _send(self, status, body, content_type="application/json"):
         if not isinstance(body, bytes):

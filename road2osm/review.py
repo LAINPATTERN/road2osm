@@ -10,10 +10,11 @@ from pathlib import Path
 import numpy as np
 
 from . import recording, roughness
-from .recording import VEHICLES, RecordingError
+from .recording import RecordingError
 from .route import Route
 
 LINE_STEP_M = 10.0
+MARKS = "marks"
 
 
 class Library:
@@ -22,19 +23,37 @@ class Library:
     def __init__(self, root):
         self.root = Path(root)
         self._cache = {}
+        self._kinds = {}
         self._lock = threading.Lock()
 
     def list(self):
+        return [{"id": name, "vehicle": kind} for name, kind in self._scan() if kind != MARKS]
+
+    def mark_files(self):
+        return [self.root / name for name, kind in self._scan() if kind == MARKS]
+
+    def _scan(self):
+        """data/ içindeki kayıtlar ve işaret dosyaları: (ad, araç türü ya da MARKS)."""
+        items = [file for file in self.root.rglob("*") if file.suffix.lower() == ".zip"]
+        items += [file.parent for file in self.root.rglob("Location.csv")]
         found = []
-        for vehicle in VEHICLES:
-            for folder in self.root.rglob(vehicle):
-                if not folder.is_dir():
-                    continue
-                for item in folder.iterdir():
-                    if item.suffix.lower() == ".zip" or (item / "Location.csv").is_file():
-                        name = item.relative_to(self.root).as_posix()
-                        found.append({"id": name, "vehicle": vehicle})
-        return sorted(found, key=lambda item: item["id"])
+        for item in items:
+            name = item.relative_to(self.root).as_posix()
+            stamp = item.stat().st_mtime_ns
+            if self._kinds.get(name, (None,))[0] != stamp:
+                self._kinds[name] = stamp, self._kind(item)
+            if self._kinds[name][1]:
+                found.append((name, self._kinds[name][1]))
+        return sorted(found)
+
+    @staticmethod
+    def _kind(item):
+        try:
+            if recording.text_of(item, "Marks.csv") is not None:
+                return MARKS
+            return recording.vehicle_of(item)
+        except (RecordingError, OSError):
+            return None  # yarım kopyalanmış ya da ilgisiz bir zip
 
     def _remember(self, key, make):
         # Tek kilit: aynı kayıt iki istekte birden okunmasın.

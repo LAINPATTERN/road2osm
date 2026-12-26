@@ -25,7 +25,7 @@ const MISSING = "#8a8a8a";
 
 const state = {
   recordings: [], ids: [], active: 0, length: 25, metric: "score", mode: "review", tab: "labels",
-  data: null, labels: [], view: [0, 1], selection: null, editing: null, hover: null, rate: 0,
+  data: null, labels: [], moved: new Map(), view: [0, 1], selection: null, editing: null, hover: null, rate: 0,
 };
 
 /* ---------- sunucu ---------- */
@@ -56,6 +56,14 @@ function toast(text, undo) {
   toastTimer = setTimeout(() => ($("toast").hidden = true), undo ? 7000 : 3000);
 }
 
+/** Telefondan gelen işaretler onaylanana dek sunucuda yer değiştirmez; kaydırılan yer burada tutulur. */
+function receive(labels) {
+  state.labels = labels.map((label) => {
+    const place = label.pending && state.moved.get(label.id);
+    return place ? { ...label, start_m: place[0], end_m: place[1] } : label;
+  });
+}
+
 /** Hata olursa kullanıcıya gösterir. */
 const guard = (action) => (...args) => Promise.resolve().then(() => action(...args)).catch((error) => {
   toast(error instanceof TypeError ? "road2osm is not running" : error.message);
@@ -73,7 +81,8 @@ async function load(keepView) {
     ]);
     if (mine !== request) return;
     state.data = data;
-    state.labels = labels;
+    if (!keepView) state.moved.clear();
+    receive(labels);
     state.active = Math.min(state.active, state.ids.length - 1);
     data.passes.forEach((pass) => (pass.by = new Map(pass.segments.map((s) => [s.index, s]))));
     if (!keepView) {
@@ -171,7 +180,7 @@ function drawPins() {
   if (state.mode === "rate") return;
   for (const label of state.labels) {
     if (label.kind === "rating") continue;
-    const box = element("div", null, { className: "pin" + (label.id === state.editing ? " active" : "") });
+    const box = element("div", null, { className: "pin" + (label.id === state.editing ? " active" : "") + (label.pending ? " pending" : "") });
     box.append(icon(KINDS[label.kind]));
     L.marker(place((label.start_m + label.end_m) / 2), {
       icon: L.divIcon({ html: box, className: "", iconSize: [24, 24] }), title: label.kind, keyboard: false,
@@ -337,6 +346,7 @@ function paint() {
     if (b - a <= 4) { pen.beginPath(); pen.moveTo(x, 22); pen.lineTo(x, bottom); pen.stroke(); }
     pen.fillStyle = active ? ink : surface;
     pen.beginPath(); pen.arc(x, 12, 10, 0, 7); pen.fill();
+    if (label.pending) { pen.strokeStyle = passColor(1); pen.lineWidth = 2; pen.stroke(); }
     pen.save();
     pen.translate(x - 7, 5); pen.scale(0.875, 0.875);
     pen.strokeStyle = active ? surface : ink; pen.lineWidth = 1.8; pen.lineCap = pen.lineJoin = "round";
@@ -436,7 +446,12 @@ canvas.addEventListener("pointerdown", (event) => {
   if (y < 24) {
     const near = state.labels.filter((l) => l.kind !== "rating" && l.end_m >= state.view[0] && l.start_m <= state.view[1])
       .map((l) => [Math.abs(labelX(l) - x), l]).sort((a, b) => a[0] - b[0])[0];
-    if (near && near[0] <= 12) return edit(near[1]);
+    if (near && near[0] <= 12) {
+      edit(near[1]);
+      canvas.setPointerCapture(event.pointerId);
+      drag = { x, label: near[1], moved: false };
+      return;
+    }
   }
   canvas.setPointerCapture(event.pointerId);
   drag = { x, bar: y > canvas.clientHeight - 14 && !$("fit").hidden, view: [...state.view], from: inside(x), moved: false };
@@ -450,13 +465,22 @@ canvas.addEventListener("pointermove", (event) => {
   }
   if (drag && (drag.moved || Math.abs(x - drag.x) > 4)) {
     drag.moved = true;
+    if (drag.label) {
+      const { start_m: a, end_m: b } = drag.label, [low, high] = state.view;
+      const shift = clamp(((x - drag.x) / width()) * (high - low), -a, state.data.length_m - b), note = $("note").value;
+      state.labels = state.labels.map((l) => (l.id === drag.label.id ? { ...l, start_m: a + shift, end_m: b + shift } : l));
+      select([a + shift, b + shift], drag.label.id);
+      $("note").value = note;
+      return hover(a + shift);
+    }
     const to = inside(x);
     select([Math.min(drag.from, to), Math.max(drag.from, to)]);
   }
   hover(x >= LEFT && x <= canvas.clientWidth - RIGHT ? inside(x) : null);
 });
 canvas.addEventListener("pointerup", () => {
-  if (drag && !drag.bar && !drag.moved) select([drag.from, drag.from]);
+  if (drag?.label) { if (drag.moved) update(); }
+  else if (drag && !drag.bar && !drag.moved) select([drag.from, drag.from]);
   drag = null;
 });
 canvas.addEventListener("pointercancel", () => (drag = null));
@@ -513,7 +537,7 @@ async function save(label) {
   saving = true;
   try {
     const answer = await api("labels", { recording: state.ids[0], ...label });
-    state.labels = answer.labels;
+    receive(answer.labels);
     return answer.id;
   } finally {
     saving = false;
@@ -523,7 +547,8 @@ async function save(label) {
 const setKind = guard(async (kind) => {
   if (!state.selection) return;
   const [start_m, end_m] = state.selection;
-  const id = await save({ id: state.editing ?? undefined, kind, start_m, end_m, note: $("note").value.trim() });
+  const pending = state.labels.find((l) => l.id === state.editing)?.pending;
+  const id = await save({ [pending ? "mark" : "id"]: state.editing ?? undefined, kind, start_m, end_m, note: $("note").value.trim() });
   if (!id) return;
   select([start_m, end_m], id);
   renderLabels();
@@ -532,10 +557,15 @@ const setKind = guard(async (kind) => {
 const remove = guard(async () => {
   const label = state.labels.find((l) => l.id === state.editing);
   if (!label) return;
-  state.labels = (await api("labels/delete", { recording: state.ids[0], id: label.id })).labels;
+  const recording = state.ids[0], path = label.pending ? "marks" : "labels/delete";
+  receive((await api(path, { recording, id: label.id, mark: label.pending ? label.id : undefined })).labels);
   select(null);
   renderLabels();
   toast(`${label.kind} deleted`, guard(async () => {
+    if (label.pending) {
+      receive((await api("marks", { recording, mark: label.id, undo: true })).labels);
+      return render();
+    }
     const { kind, value, note, start_m, end_m } = label;
     await save({ kind, value, note, start_m, end_m });
     render();
@@ -546,7 +576,10 @@ const remove = guard(async () => {
 const update = guard(async () => {
   const label = state.labels.find((l) => l.id === state.editing);
   if (!label) return;
-  await setKind(label.kind);
+  if (!label.pending) return setKind(label.kind);
+  state.moved.set(label.id, [...state.selection]);
+  receive(state.labels);
+  renderLabels();
 });
 
 function readPlace() {
@@ -580,7 +613,9 @@ function renderLabels() {
     const row = element("button", null, { className: "item" });
     row.dataset.id = label.id;
     row.setAttribute("aria-pressed", label.id === state.editing);
-    row.append(icon(KINDS[label.kind]), element("span", label.kind[0].toUpperCase() + label.kind.slice(1)),
+    const name = element("span", label.kind[0].toUpperCase() + label.kind.slice(1));
+    if (label.pending) name.append(element("em", "New"));
+    row.append(icon(KINDS[label.kind]), name,
       element("span", range(label.start_m, label.end_m) + " m", { className: "metres" }));
     if (label.note) row.append(element("small", label.note));
     row.onclick = () => { edit(label); goTo(label.start_m, label.end_m); };
@@ -713,7 +748,7 @@ function report() {
       return `${s.score.toFixed(2)} (${s.speed.toFixed(0)}, ${s.turning ? "turn" : s.tilt == null ? "-" : s.tilt.toFixed(1) + "°"}) ${peak.toFixed(1)}`;
     })].join(" | "));
   }
-  const labels = state.labels.filter((l) => l.end_m >= a && l.start_m <= b);
+  const labels = state.labels.filter((l) => !l.pending && l.end_m >= a && l.start_m <= b);
   if (labels.length) lines.push("", "labels:", ...labels.map((l) => `${range(l.start_m, l.end_m)} m ${l.kind}${l.value ? " " + l.value : ""}${l.note ? ` (${l.note})` : ""}`));
   return { text: lines.join("\n"), place: `${range(a, b)} m` };
 }

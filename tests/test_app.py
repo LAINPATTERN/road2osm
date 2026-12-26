@@ -7,7 +7,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import numpy as np
+
 from road2osm.labels import LabelError, Store
+from road2osm.recording import load
+from road2osm.review import Library
 from road2osm.route import Route
 from road2osm.server import Server
 from road2osm.synthetic import road_xy, write_recording
@@ -71,6 +75,63 @@ class LabelTest(Base):
             with self.subTest(bad), self.assertRaises(LabelError):
                 self.add(**bad)
         self.assertFalse(self.store.path.exists())
+
+
+def write_marks(source, folder, delay, marks, shift=0.0):
+    """Yolcunun telefonu: aynı sürüşte `delay` saniye sonra açılmış, saati `shift` kadar farklı."""
+    folder.mkdir(parents=True)
+    rows = (source / "Location.csv").read_text().splitlines()
+    out = [rows[0]]
+    for row in rows[1:]:
+        time, seconds, rest = row.split(",", 2)
+        if float(seconds) >= delay:
+            out.append(f"{int(time) + round(shift * 1e9)},{float(seconds) - delay},{rest}")
+    (folder / "Location.csv").write_text("\n".join(out))
+    lines = ["time,seconds_elapsed,seconds_end,kind"]
+    lines += [f"0,{start - delay},{end - delay},{kind}" for kind, start, end in marks]
+    (folder / "Marks.csv").write_text("\n".join(lines))
+    (folder / "Metadata.csv").write_text("version,mode,vehicle\n1,mark,\n")
+
+
+class PhoneTest(Base):
+    def there_and_back(self, s):
+        return np.column_stack([500 - np.abs(500 - s), np.zeros_like(s)])
+
+    def test_mark_is_placed_by_time_when_the_road_is_passed_twice(self):
+        item = self.make("car/1", speed_kmh=36, length=1000, stop=None, path=self.there_and_back)
+        # 36 km/sa = 10 m/sn: 80. saniye 800. metredir, gidişteki 200. metreyle aynı yer.
+        marks = self.root / "phone/x_marks"
+        write_marks(self.root / "car/1", marks, 12, [("bump", 80, 80), ("rough road", 20, 40)], shift=1.0)
+        store, route = Store(self.root / "labels.json"), Route(item)
+        rough, bump = sorted(store.pending(route, item, [marks]), key=lambda m: m["start_m"])
+        self.assertAlmostEqual(bump["start_m"], 800, delta=25)
+        self.assertAlmostEqual(rough["start_m"], 200, delta=25)
+        self.assertAlmostEqual(rough["end_m"], 400, delta=25)
+
+    def test_mark_can_be_accepted_dismissed_and_restored(self):
+        item = self.make("car/1", length=1000, stop=None)
+        marks = self.root / "phone/x_marks"
+        write_marks(self.root / "car/1", marks, 0, [("bump", 30, 30), ("pothole", 50, 50), ("bump", 9999, 9999)])
+        store, route = Store(self.root / "labels.json"), Route(item)
+        found = store.pending(route, item, [marks])
+        self.assertEqual([m["kind"] for m in found], ["bump", "pothole"])
+        store.save(route, "car/1", {"kind": "bump", "start_m": 300, "end_m": 300})
+        for mark in found:
+            store.finish(mark["id"])
+        self.assertEqual(store.pending(route, item, [marks]), [])
+        self.assertEqual(len(store.on_route(route, "car/1")), 1)
+        store.finish(found[1]["id"], undo=True)
+        self.assertEqual([m["kind"] for m in store.pending(route, item, [marks])], ["pothole"])
+
+    def test_vehicle_comes_from_the_phone_file(self):
+        write_recording(self.root / "phone/a", length=300, stop=None)
+        (self.root / "phone/a/Metadata.csv").write_text("version,mode,vehicle\n1,record,car-loaded\n")
+        self.assertEqual(load(self.root / "phone/a").vehicle, "car-loaded")
+        self.assertAlmostEqual(load(self.root / "phone/a").epoch, 1_700_000_000, delta=0.01)
+        write_marks(self.root / "phone/a", self.root / "phone/b_marks", 0, [])
+        library = Library(self.root)
+        self.assertEqual(library.list(), [{"id": "phone/a", "vehicle": "car-loaded"}])
+        self.assertEqual(library.mark_files(), [self.root / "phone/b_marks"])
 
 
 class ServerTest(Base):
