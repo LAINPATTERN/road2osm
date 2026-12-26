@@ -6,7 +6,7 @@
 
 Biçim: https://github.com/tszheichoi/awesome-sensor-logger
 Araç türü, kaydın içinde bulunduğu klasörün adından alınır:
-data/araba/gecis1.zip, data/bisiklet/gecis1.zip
+data/car/pass1.zip, data/car-loaded/pass1.zip, data/bicycle/pass1.zip
 """
 
 import csv
@@ -17,7 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
-VEHICLES = ("araba", "bisiklet")
+# Yük süspansiyonun davranışını değiştirir; yüklü araba bu yüzden ayrı türdür.
+VEHICLES = ("car", "car-loaded", "bicycle")
 
 
 class RecordingError(Exception):
@@ -36,16 +37,19 @@ class Recording:
     # İvme (yerçekimi hariç), m/s²; sütunlar x, y, z
     acc_t: np.ndarray
     acc: np.ndarray
+    # Yerçekimi (m/s²) ve dönme hızı (rad/s), acc_t anlarında; sensör kapalıysa None
+    gravity: np.ndarray | None = None
+    gyro: np.ndarray | None = None
 
 
 def load(path):
     path = Path(path)
     if not path.exists():
-        raise RecordingError(f"{path}: böyle bir kayıt yok")
+        raise RecordingError(f"{path}: no such recording")
     vehicle = path.resolve().parent.name
     if vehicle not in VEHICLES:
         raise RecordingError(
-            f"{path}: kayıt 'araba' ya da 'bisiklet' adlı bir klasörün içinde olmalı"
+            f"{path}: the recording must be in a folder named one of: {', '.join(VEHICLES)}"
         )
     gps = _read(path, "Location.csv", ("latitude", "longitude", "horizontalAccuracy"))
     acc = _read(path, "Accelerometer.csv", ("x", "y", "z"))
@@ -58,32 +62,46 @@ def load(path):
         accuracy=gps[:, 3],
         acc_t=acc[:, 0],
         acc=acc[:, 1:],
+        gravity=_optional(path, "Gravity.csv", acc[:, 0]),
+        gyro=_optional(path, "Gyroscope.csv", acc[:, 0]),
     )
+
+
+def _optional(path, filename, at):
+    """x, y, z sütunlarını `at` anlarına taşır; dosya yoksa None verir."""
+    if _text(path, filename) is None:
+        return None
+    data = _read(path, filename, ("x", "y", "z"))
+    return np.column_stack([np.interp(at, data[:, 0], data[:, i]) for i in (1, 2, 3)])
 
 
 def _read(path, filename, columns):
     """İstenen sütunları okur; ilk sütun seconds_elapsed olur, satırlar ona göre sıralanır."""
     columns = ("seconds_elapsed", *columns)
-    reader = csv.DictReader(io.StringIO(_text(path, filename), newline=""))
+    text = _text(path, filename)
+    if text is None:
+        raise RecordingError(f"{path}: {filename} is missing; was this sensor enabled in the app?")
+    reader = csv.DictReader(io.StringIO(text, newline=""))
     missing = [c for c in columns if c not in (reader.fieldnames or ())]
     if missing:
-        raise RecordingError(f"{path}: {filename} içinde sütun eksik: {', '.join(missing)}")
+        raise RecordingError(f"{path}: {filename} is missing columns: {', '.join(missing)}")
     try:
         data = np.array([[float(row[c]) for c in columns] for row in reader])
     except (TypeError, ValueError) as error:
-        raise RecordingError(f"{path}: {filename} okunamadı: {error}") from None
+        raise RecordingError(f"{path}: cannot read {filename}: {error}") from None
     if len(data) == 0:
-        raise RecordingError(f"{path}: {filename} boş")
+        raise RecordingError(f"{path}: {filename} is empty")
     # Eksi süreler, kayıt başlamadan önce ölçülmüş eski (önbellekteki) değerlerdir.
     data = data[np.isfinite(data).all(axis=1) & (data[:, 0] >= 0)]
     _, first = np.unique(data[:, 0], return_index=True)
     data = data[first]
     if len(data) < 2:
-        raise RecordingError(f"{path}: {filename} içinde kullanılabilir veri yok")
+        raise RecordingError(f"{path}: {filename} has no usable data")
     return data
 
 
 def _text(path, filename):
+    """Dosyanın içeriği; kayıtta o dosya yoksa None."""
     try:
         if path.is_dir():
             return (path / filename).read_text(encoding="utf-8-sig")
@@ -94,5 +112,5 @@ def _text(path, filename):
     except FileNotFoundError:
         pass
     except zipfile.BadZipFile:
-        raise RecordingError(f"{path}: zip dosyası değil ya da bozuk") from None
-    raise RecordingError(f"{path}: {filename} yok; uygulamada bu sensör açık mıydı?")
+        raise RecordingError(f"{path}: not a zip file, or damaged") from None
+    return None

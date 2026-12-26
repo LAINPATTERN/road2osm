@@ -36,13 +36,17 @@ def write_recording(
     noise_m=2.0,
     seed=0,
     path=None,
-    acc_hz=100,
+    acc_hz=63,
+    roughness=None,
+    handled_at=None,
 ):
-    """Sensor Logger biçiminde Location.csv ve Accelerometer.csv yazar.
+    """Sensor Logger biçiminde Location, Accelerometer, Gravity ve Gyroscope dosyalarını yazar.
 
     stop: (kaçıncı metrede, kaç saniye) durulacağı ya da None.
     path: s metreyi x, y'ye çeviren işlev; verilmezse kıvrımlı yol kullanılır.
-    Araç hareketi dışında bir şey taklit etmez; ivme değerleri yalnızca gürültüdür.
+    roughness: s metredeki pürüzü (30 km/sa hızda dikey RMS ivme) veren işlev.
+    handled_at: telefonun elle çevrildiği an (saniye) ya da None.
+    Sarsıntı hızın kareköküyle artan gürültüdür; gerçek bir süspansiyon benzetimi değildir.
     """
     rng = np.random.default_rng(seed)
     path = path or (lambda s: road_xy(s, length))
@@ -58,7 +62,22 @@ def write_recording(
     lat = LAT0 + np.degrees(xy[:, 1] / EARTH_RADIUS_M)
     lon = LON0 + np.degrees(xy[:, 0] / (EARTH_RADIUS_M * np.cos(np.radians(LAT0))))
     acc_t = np.arange(0, times[-1], 1 / acc_hz)
-    acc = rng.normal(0, 0.5, (len(acc_t), 3))
+    at = np.interp(acc_t, times, places)
+    moving = np.gradient(at, acc_t) > 0.1
+    level = roughness(at) if roughness else np.full(len(at), 0.5)
+    noise = rng.normal(size=(len(acc_t), 3))
+    # x, y: fren ve viraj (yatay); z: yolun sarsıntısı (dikey)
+    car = noise * [1.0, 1.0, 0.0]
+    car[:, 2] = noise[:, 2] * level * np.sqrt(speed_kmh / 30) * moving
+    # Telefon rastgele bir yönde durur.
+    turn, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+    acc = car @ turn
+    gravity = np.tile(np.array([0, 0, 9.81]) @ turn, (len(acc_t), 1))
+    gyro = rng.normal(0, 0.05, (len(acc_t), 3))
+    if handled_at is not None:
+        touched = np.abs(acc_t - handled_at) < 1
+        acc[touched] *= 20
+        gyro[touched, 0] += 3
 
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -68,7 +87,8 @@ def write_recording(
         gps_t,
         np.column_stack([np.full(len(gps_t), 5.0), lon, lat]),
     )
-    _write(folder / "Accelerometer.csv", ("z", "y", "x"), acc_t, acc)
+    for name, values in (("Accelerometer", acc), ("Gravity", gravity), ("Gyroscope", gyro)):
+        _write(folder / f"{name}.csv", ("z", "y", "x"), acc_t, values[:, ::-1])
 
 
 def _write(file, columns, t, values):

@@ -42,7 +42,7 @@ class Route:
     def __init__(self, recording):
         good = recording.accuracy <= MAX_ACCURACY_M
         if good.sum() < 2:
-            raise RecordingError(f"{recording.name}: yeterince doğru GPS noktası yok")
+            raise RecordingError(f"{recording.name}: not enough accurate GPS points")
         self._lat0 = recording.lat[good][0]
         self._lon0 = recording.lon[good][0]
         points = self._to_xy(recording.lat[good], recording.lon[good])
@@ -51,7 +51,7 @@ class Route:
             if np.linalg.norm(point - kept[-1]) >= ROUTE_SPACING_M:
                 kept.append(point)
         if len(kept) < 2:
-            raise RecordingError(f"{recording.name}: kayıtta hareket yok")
+            raise RecordingError(f"{recording.name}: no movement in the recording")
         self.points = np.array(kept)
         steps = np.diff(self.points, axis=0)
         self._lengths = np.linalg.norm(steps, axis=1)
@@ -99,12 +99,12 @@ class Route:
             result[i] = last
         return result
 
-    def split(self, recording):
-        """Kaydı parçalara böler; hiç geçilmeyen parçalar listede olmaz."""
+    def positions(self, recording):
+        """Her ivme ölçümünün rota üzerindeki yeri (metre); bilinmiyorsa NaN."""
         located = self.locate(recording)
         ok = np.isfinite(located)
         if ok.sum() < 2:
-            return []
+            return np.full(len(recording.acc_t), np.nan)
         gps_t, position = recording.gps_t[ok], located[ok]
 
         t = recording.acc_t
@@ -114,8 +114,14 @@ class Route:
         known &= gps_t[after] - gps_t[after - 1] <= MAX_GAP_S
         # Rotanın ilk ve son noktasında bekleme sürüş değildir.
         known &= (at > 0) & (at < self.length)
+        return np.where(known, at, np.nan)
 
-        index = np.where(known, at // SEGMENT_M, -1).astype(int)
+    def split(self, recording):
+        """Kaydı parçalara böler; hiç geçilmeyen parçalar listede olmaz."""
+        t = recording.acc_t
+        at = self.positions(recording)
+        known = np.isfinite(at)
+        index = np.where(known, np.nan_to_num(at) // SEGMENT_M, -1).astype(int)
         segments = []
         for k in np.unique(index[known]):
             samples = np.flatnonzero(index == k)

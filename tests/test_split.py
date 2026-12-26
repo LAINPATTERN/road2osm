@@ -22,38 +22,41 @@ class Base(unittest.TestCase):
 
     def make(self, name, **options):
         write_recording(self.root / name, **options)
+        return self.load(name)
+
+    def load(self, name):
         return load(self.root / name)
 
 
 class RecordingTest(Base):
     def test_zip_and_folder_give_same_data(self):
-        folder = self.make("araba/a", length=300)
-        with zipfile.ZipFile(self.root / "araba/b.zip", "w") as archive:
-            for file in (self.root / "araba/a").iterdir():
+        folder = self.make("car/a", length=300)
+        with zipfile.ZipFile(self.root / "car/b.zip", "w") as archive:
+            for file in (self.root / "car/a").iterdir():
                 archive.write(file, f"2026-01-01_10-00-00/{file.name}")
-        zipped = load(self.root / "araba/b.zip")
+        zipped = load(self.root / "car/b.zip")
         np.testing.assert_array_equal(folder.lat, zipped.lat)
         np.testing.assert_array_equal(folder.acc, zipped.acc)
-        self.assertEqual((zipped.name, zipped.vehicle), ("b", "araba"))
+        self.assertEqual((zipped.name, zipped.vehicle), ("b", "car"))
 
     def test_columns_are_read_by_name(self):
-        self.make("bisiklet/a", length=300)
-        file = self.root / "bisiklet/a/Accelerometer.csv"
+        self.make("bicycle/a", length=300)
+        file = self.root / "bicycle/a/Accelerometer.csv"
         file.write_text("time,seconds_elapsed,z,y,x\n0,-0.5,9,9,9\n0,1.0,3,2,1\n0,0.5,6,5,4\n")
-        recording = load(self.root / "bisiklet/a")
+        recording = load(self.root / "bicycle/a")
         # Eksi süre atılır, satırlar süreye göre sıralanır, sütunlar x, y, z olur.
         np.testing.assert_array_equal(recording.acc, [[4, 5, 6], [1, 2, 3]])
 
     def test_clear_errors(self):
-        write_recording(self.root / "baska/a", length=300)
-        with self.assertRaisesRegex(RecordingError, "araba"):
-            load(self.root / "baska/a")
-        write_recording(self.root / "araba/a", length=300)
-        (self.root / "araba/a/Location.csv").unlink()
-        with self.assertRaisesRegex(RecordingError, "Location.csv yok"):
-            load(self.root / "araba/a")
-        with self.assertRaisesRegex(RecordingError, "böyle bir kayıt yok"):
-            load(self.root / "araba/yok")
+        write_recording(self.root / "other/a", length=300)
+        with self.assertRaisesRegex(RecordingError, "car"):
+            load(self.root / "other/a")
+        write_recording(self.root / "car/a", length=300)
+        (self.root / "car/a/Location.csv").unlink()
+        with self.assertRaisesRegex(RecordingError, "Location.csv is missing"):
+            load(self.root / "car/a")
+        with self.assertRaisesRegex(RecordingError, "no such recording"):
+            load(self.root / "car/missing")
 
 
 class RouteTest(Base):
@@ -64,7 +67,7 @@ class RouteTest(Base):
 
     def test_segments_match_the_same_place_in_every_pass(self):
         stop = (1250.0, 20.0)
-        passes = [("araba/1", 40), ("araba/2", 42), ("araba/3", 25), ("bisiklet/1", 16)]
+        passes = [("car/1", 40), ("car/2", 42), ("car/3", 25), ("bicycle/1", 16)]
         recordings = [
             self.make(name, speed_kmh=speed, stop=stop, seed=i) for i, (name, speed) in enumerate(passes)
         ]
@@ -82,7 +85,7 @@ class RouteTest(Base):
         self.assertLess(spread.max(), 25)
 
     def test_speed_and_stop(self):
-        recording = self.make("araba/1", speed_kmh=36, stop=(1250.0, 20.0))
+        recording = self.make("car/1", speed_kmh=36, stop=(1250.0, 20.0))
         segments = Route(recording).split(recording)
         speeds = np.array([s.speed_kmh for s in segments])
         # 100 m 10 saniye sürer; durulan parça 20 saniye daha uzundur.
@@ -91,7 +94,7 @@ class RouteTest(Base):
         self.assertIn(int(np.argmin(speeds)), (11, 12))
 
     def test_no_sample_belongs_to_two_segments(self):
-        recording = self.make("araba/1")
+        recording = self.make("car/1")
         samples = np.concatenate([s.samples for s in Route(recording).split(recording)])
         self.assertEqual(len(samples), len(np.unique(samples)))
 
@@ -102,7 +105,7 @@ class RouteTest(Base):
         def circle(s):
             return radius * np.column_stack([np.sin(s / radius), 1 - np.cos(s / radius)])
 
-        recording = self.make("araba/1", length=length, stop=None, path=circle)
+        recording = self.make("car/1", length=length, stop=None, path=circle)
         route = Route(recording)
         located = route.locate(recording)
         true = recording.gps_t * 40 / 3.6
@@ -113,13 +116,13 @@ class RouteTest(Base):
         def there_and_back(s):
             return np.column_stack([1000 - np.abs(1000 - s), np.zeros_like(s)])
 
-        recording = self.make("araba/1", length=2000, stop=None, path=there_and_back)
+        recording = self.make("car/1", length=2000, stop=None, path=there_and_back)
         located = Route(recording).locate(recording)
         true = recording.gps_t * 40 / 3.6
         self.assertLess(np.nanmax(np.abs(located - true)), 60)
 
     def test_gps_gap_is_not_guessed(self):
-        recording = self.make("araba/1", stop=None)
+        recording = self.make("car/1", stop=None)
         route = Route(recording)
         keep = (recording.gps_t < 60) | (recording.gps_t > 100)
         recording.gps_t, recording.lat = recording.gps_t[keep], recording.lat[keep]
@@ -129,10 +132,10 @@ class RouteTest(Base):
         self.assertGreater(used.max(), 200)
 
     def test_reverse_and_other_road_do_not_match(self):
-        reference = self.make("araba/1", stop=None)
+        reference = self.make("car/1", stop=None)
         route = Route(reference)
-        reverse = self.make("araba/ters", stop=None, path=lambda s: road_xy(3000 - s, 3000))
-        other = self.make("araba/baska", stop=None, path=lambda s: road_xy(s, 3000) + 500)
+        reverse = self.make("car/reverse", stop=None, path=lambda s: road_xy(3000 - s, 3000))
+        other = self.make("car/other", stop=None, path=lambda s: road_xy(s, 3000) + 500)
         for recording in (reverse, other):
             covered = sum(s.coverage for s in route.split(recording))
             self.assertLess(covered, 3)

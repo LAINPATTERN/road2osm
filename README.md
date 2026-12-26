@@ -1,76 +1,88 @@
 # road2osm
 
-Telefonun GPS, ivmeölçer ve jiroskop kaydından yolun özelliklerini çıkarıp
-[OpenStreetMap](https://www.openstreetmap.org) için **öneri** üretmeyi amaçlayan bir deneme projesi.
+An experiment that extracts road properties from a phone's GPS, accelerometer and gyroscope recordings and turns them into **suggestions** for [OpenStreetMap](https://www.openstreetmap.org).
 
-> **Durum:** Başlangıç aşamasında. Şimdilik yalnızca kayıtları okuyup yolu 100 metrelik parçalara bölüyor; sarsıntı puanı henüz yok. Yapay veriyle denendi, gerçek kayıtla henüz denenmedi.
+> **Status:** Early stage. It reads recordings, splits the road into 100 m segments and gives each segment a roughness score. Reading and splitting have been checked on one real recording; the score has only been tried on synthetic data.
 
-## Fikir
+## Idea
 
-Sürüş kaydı sinyal işleme (DSP) ve yapay zeka ile incelenir. Uzun vadede çıkarılmak istenenler:
+Drive recordings are analysed with signal processing (DSP) and machine learning. Long-term goals:
 
-- yol düzgünlüğü
-- yol tipi
-- tahmini hız
-- tümsekler ve çukurlar
-- trafik ışıkları ve süreleri
+- road smoothness
+- road type
+- estimated speed
+- speed bumps and potholes
+- traffic lights and their duration
 
-road2osm, OpenStreetMap'e kendiliğinden hiçbir şey yazmaz. Yalnızca öneri üretir; her öneriyi bir insan inceler ve onaylar.
+road2osm never writes to OpenStreetMap on its own. It only produces suggestions; a human reviews and approves each one.
 
-## İlk sürüm: yol düzgünlüğü
+## First version: road smoothness
 
-1. **Kayıt:** Aynı 3-5 km'lik rota aynı yönde 5 kez geçilir; üçü normal hızda, ikisi trafik elverirse biraz daha yavaş.
-2. **Parçalara bölme:** Yol, her geçişte aynı yere denk gelen 100 metrelik parçalara ayrılır. *(yazıldı)*
-3. **Sarsıntı puanı:** Her parçaya hıza göre düzeltilmiş bir puan verilir. Çok yavaş geçilen ve telefonun yerinden oynadığı parçalar sayılmaz.
-4. **Tutarlılık:** Aynı parçanın geçişler arasında benzer puan alıp almadığına bakılır.
-5. **Karşılaştırma:** Puanlar, onları görmeden gözle verilmiş notlarla karşılaştırılır.
-6. **Öneri:** Sonuç, OSM'deki [`smoothness`](https://wiki.openstreetmap.org/wiki/Key:smoothness) etiketi için ipucu olur. Bu etiket sarsıntıyı değil, yoldan hangi araçların geçebildiğini anlatır; bu yüzden kararı insan verir.
+1. **Record:** Drive the same route several times in the same direction, adding passes over time. Passes at different speeds are useful.
+2. **Split:** Divide the road into 100 m segments that cover the same place in every pass. *(done)*
+3. **Score:** Give each segment a roughness score corrected for speed. Stops and moments when the phone was moved are left out. *(first version done)*
+4. **Consistency:** Check whether a segment gets a similar score in every pass.
+5. **Compare:** Compare the scores with ratings made by eye without seeing the scores.
+6. **Suggest:** Use the result as a hint for the OSM [`smoothness`](https://wiki.openstreetmap.org/wiki/Key:smoothness) tag. That tag describes which vehicles can use the road, not how much it shakes, so a human decides.
 
-**Bisiklet:** Ölçüm bisikletle de yapılabilir; ilk sürüm için şart değildir. Bisiklet ve araba aynı yolda farklı sarsıldığı için puanları doğrudan karşılaştırılmaz, araç türü her kayıtta ayrı tutulur.
+**Vehicles:** A car, a loaded car and a bicycle shake differently on the same road. The vehicle type is stored with each recording and scores are not compared across types. Bicycle recordings are optional for the first version.
 
-## Sonrası: makine öğrenmesi
+## Later: machine learning
 
-1. **Karşılaştırma ölçüsü:** Yukarıdaki basit sarsıntı puanı. Makine öğrenmesi ancak bundan iyi sonuç verirse kullanılır.
-2. **Küçük bir model:** Sarsıntı, hız ve araç türünden, gözle verilen notu tahmin eder. Kendi bilgisayarında çalışır.
-3. **Tümseği çukurdan ayırma:** Daha çok örnek toplanınca.
+1. **Baseline:** The simple roughness score above. Machine learning is used only if it does better.
+2. **A small model:** Predicts the by-eye rating from shaking, speed and vehicle type. It runs on your own computer.
+3. **Telling speed bumps from potholes:** Once there are more examples.
 
-Model, eğitimde hiç görmediği yollarda denenir. Aynı yolun farklı geçişleri hem eğitime hem teste girmez; yoksa model yolu ezberleyip olduğundan iyi görünür. Bu yüzden modele geçmeden önce birkaç farklı yoldan kayıt ve not gerekir.
+The model is tested on roads it never saw in training. Passes of the same road never go into both training and test data; otherwise the model could memorise the road and look better than it is. This needs recordings and ratings from several different roads.
 
-## Kullanım
+## Usage
 
-Python 3.10 ya da üstü ve numpy gerekir:
+Requires Python 3.10 or newer and numpy:
 
 ```
 python -m pip install -r requirements.txt
 ```
 
-Yapay kayıtlarla denemek için:
+Try it with synthetic recordings:
 
 ```
-python -m road2osm ornek
-python -m road2osm parcala data/ornek/araba/gecis1 data/ornek/araba/gecis2
+python -m road2osm example
+python -m road2osm score data/example/car/pass1 data/example/car/pass2
 ```
 
-Kendi kaydın için telefonda [Sensor Logger](https://www.tszheichoi.com/sensorlogger) ile Accelerometer, Gravity, Gyroscope ve Location sensörlerini açıp kaydet, zip olarak dışa aktar. Dosyayı araç türüne göre `data/araba/` ya da `data/bisiklet/` klasörüne koy:
+For your own recordings, use [Sensor Logger](https://www.tszheichoi.com/sensorlogger) with the Accelerometer, Gravity, Gyroscope and Location sensors enabled, and export as zip. Put the phone in the same place every time, on a surface where it does not slide. Save each file in the folder of its vehicle type:
+
+| Folder | Vehicle |
+| --- | --- |
+| `data/car/` | car |
+| `data/car-loaded/` | car with a heavy load |
+| `data/bicycle/` | bicycle |
+
+Name the files `pass1.zip`, `pass2.zip` and so on; the app's own file names can contain a street name.
 
 ```
-python -m road2osm parcala data/araba/gecis1.zip data/araba/gecis2.zip
+python -m road2osm split data/car/pass1.zip
+python -m road2osm score data/car/pass1.zip data/car/pass2.zip
 ```
 
-İlk yazılan kayıt referans rota olur, ötekiler ona göre bölünür. Telefonu her seferinde aynı yere, kaymayan bir yüzeye koy.
+The first recording is the reference route; the others are matched to it.
 
-Testler: `python -m unittest`
+Tests: `python -m unittest`
 
-## Gizlilik
+### How the score works
 
-Ham sürüş kayıtları bu depoya konmaz, çünkü kayıtların başladığı ve bittiği yerler evin konumunu gösterir. Kaydı evden uzakta başlatıp bitirmek en iyisidir. Kayıtlar yerelde `data/` klasöründe tutulur; bu klasör ve yaygın kayıt biçimleri `.gitignore` ile dışarıda bırakılmıştır.
+The score is the RMS vertical acceleration between 1 and 20 Hz, in m/s², scaled to a speed of 30 km/h. It assumes that shaking grows with the square root of speed, which holds for general roughness in a simple suspension model. Isolated potholes do not follow this rule exactly: a very slow pass can score too low. The assumption still has to be checked with real passes at different speeds.
 
-## OpenStreetMap ile ilişkisi
+## Privacy
 
-Bu proje OpenStreetMap Foundation'a bağlı değildir ve onun tarafından onaylanmamıştır.
+Raw recordings are not put in this repository, because the places where they start and end can reveal where you live. It is best to start and stop recording away from home. Recordings stay on your computer in `data/`; that folder and common recording formats are excluded by `.gitignore`.
 
-## Lisans
+## Relationship to OpenStreetMap
+
+This project is not affiliated with or endorsed by the OpenStreetMap Foundation.
+
+## License
 
 Copyright (C) 2026 Ejderhan Sarp Bayram
 
-Bu proje GNU Genel Kamu Lisansı sürüm 3 (GPL-3.0) ile lisanslanmıştır. Tam metin [LICENSE](LICENSE) dosyasındadır. Kodu ya da değiştirilmiş halini dağıtanlar telif bildirimlerini ve lisans metnini korumak, kaynak kodu da aynı lisansla sunmak zorundadır.
+This project is licensed under the GNU General Public License version 3 (GPL-3.0). The full text is in [LICENSE](LICENSE). Anyone who distributes the code or a modified version must keep the copyright notices and the license text, and provide the source code under the same license.
