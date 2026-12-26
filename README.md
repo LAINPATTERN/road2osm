@@ -30,4 +30,6 @@ Bu proje OpenStreetMap Foundation'a bağlı değildir ve onun tarafından onayla
 
 ## Lisans
 
+Copyright (C) 2026 Ejderhan Sarp Bayram
+
 Bu proje GNU Genel Kamu Lisansı sürüm 3 (GPL-3.0) ile lisanslanmıştır. Tam metin [LICENSE](LICENSE) dosyasındadır. Kodu ya da değiştirilmiş halini dağıtanlar telif bildirimlerini ve lisans metnini korumak, kaynak kodu da aynı lisansla sunmak zorundadır.
