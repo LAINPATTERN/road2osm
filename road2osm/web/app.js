@@ -13,7 +13,7 @@ const KINDS = {
   unsure: "M5.500 6a2.500 2.500 0 1 1 3.700 2.200C8.300 8.700 8 9.200 8 10M8 12.800v.1",
 };
 const RATING_ICON = "M8 2l1.800 3.900 4.200.5-3.100 2.900.8 4.200L8 11.400l-3.700 2.100.8-4.200L2 6.400l4.200-.5z";
-const RATINGS = ["Smooth", "", "", "", "Very rough"];
+const RATINGS = ["Smooth", "Small flaws", "Shaky", "Slow down", "Crawl"];
 const RATE_M = 100;
 const METRICS = {
   score: { name: "Score", unit: "", max: 1.25, digits: 2 },
@@ -506,16 +506,25 @@ function goTo(a, b) {
   map.flyToBounds(L.latLngBounds(stretch(Math.max(0, a - 40), Math.min(state.data.length_m, b + 40))), { maxZoom: 18, duration: 0.5 });
 }
 
+let saving = false;
+/** Kaydeder ve işaretin kimliğini verir; önceki kayıt sürüyorsa hiçbir şey yapmaz. */
 async function save(label) {
-  const answer = await api("labels", { recording: state.ids[0], ...label });
-  state.labels = answer.labels;
-  return answer.id;
+  if (saving) return null;
+  saving = true;
+  try {
+    const answer = await api("labels", { recording: state.ids[0], ...label });
+    state.labels = answer.labels;
+    return answer.id;
+  } finally {
+    saving = false;
+  }
 }
 
 const setKind = guard(async (kind) => {
   if (!state.selection) return;
   const [start_m, end_m] = state.selection;
   const id = await save({ id: state.editing ?? undefined, kind, start_m, end_m, note: $("note").value.trim() });
+  if (!id) return;
   select([start_m, end_m], id);
   renderLabels();
 });
@@ -615,7 +624,7 @@ const rate = guard(async (value) => {
   const k = state.rate, [start_m, end_m] = ratePlace(k), old = rating(k);
   // Başka bir kayıttan gelen not parçaya tam oturmayabilir; yerini değiştirmeden yalnızca değerini güncelle.
   const where = old ? { id: old.id, start_m: old.start_m, end_m: old.end_m } : { start_m, end_m };
-  await save({ kind: "rating", value, ...where });
+  if (!(await save({ kind: "rating", value, ...where }))) return;
   drawRoad();
   if (k !== state.rate) return goRate(state.rate);
   let next = k + 1;

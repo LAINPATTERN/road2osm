@@ -68,6 +68,9 @@ class Store:
         }
         with self._lock:
             labels = self._read()
+            if not data.get("id"):
+                # Çift tıklama aynı işareti iki kez eklemesin; ikincisi ilkinin yerine geçer.
+                label["id"] = next((old["id"] for old in labels if _same(old, label)), label["id"])
             places = [i for i, old in enumerate(labels) if old["id"] == label["id"]]
             if places:
                 labels[places[0]] = label
@@ -95,6 +98,12 @@ class Store:
                     | {"start_m": round(start, 1), "end_m": round(end, 1)}
                 )
         return sorted(found, key=lambda label: label["start_m"])
+
+
+def _same(a, b):
+    return (a["kind"], a["source"]) == (b["kind"], b["source"]) and all(
+        abs(x - y) < 1 for x, y in zip(a["source_m"], b["source_m"])
+    )
 
 
 def _places(route, source, label):

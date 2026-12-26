@@ -91,7 +91,17 @@ Opens a page in the browser with the recordings in `data/`: a map, charts along 
 
 - Click or drag on the chart, or click the map, to pick a place; then choose a label or press its number.
 - Scroll to zoom the chart, hold Shift to move along it.
-- **Rate** hides the scores while you rate each 100 m from 1 (smooth) to 5 (very rough).
+- **Rate** hides the scores while you rate the surface of each 100 m by eye:
+
+  | Rating | The road |
+  | --- | --- |
+  | 1 | Smooth, you feel nothing |
+  | 2 | Small cracks or patches, no reason to slow down |
+  | 3 | Shakes the car, but you keep your speed |
+  | 4 | You slow down or steer around holes |
+  | 5 | You crawl; a low car could be damaged |
+
+  Rate the surface only, not traffic, curves, slopes or a single speed bump.
 - **Copy for Claude** copies the values and labels of the selection, or of the visible part, without coordinates.
 
 Labels are stored with their coordinates in `data/labels.json`, so they also appear on other recordings of the same road, in either direction. The page is only reachable from your own computer. Map images come from openstreetmap.org, which can therefore see which area you are looking at; recordings and labels are never sent.

@@ -48,6 +48,13 @@ class LabelTest(Base):
         self.store.delete(second)
         self.assertEqual(len(self.store.on_route(self.route, "car/1")), 1)
 
+    def test_same_label_twice_is_one_label(self):
+        self.assertEqual(self.add(), self.add(note="again"))
+        self.add(kind="pothole")
+        self.add(start_m=310, end_m=310)
+        found = self.store.on_route(self.route, "car/1")
+        self.assertEqual([(x["kind"], x["note"]) for x in found], [("bump", "again"), ("pothole", ""), ("bump", "")])
+
     def test_bad_labels_are_refused(self):
         for bad in (
             {"kind": "x"},
