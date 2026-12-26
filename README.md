@@ -26,9 +26,15 @@ road2osm, OpenStreetMap'e kendiliğinden hiçbir şey yazmaz. Yalnızca öneri �
 5. **Karşılaştırma:** Puanlar, onları görmeden gözle verilmiş notlarla karşılaştırılır.
 6. **Öneri:** Sonuç, OSM'deki [`smoothness`](https://wiki.openstreetmap.org/wiki/Key:smoothness) etiketi için ipucu olur. Bu etiket sarsıntıyı değil, yoldan hangi araçların geçebildiğini anlatır; bu yüzden kararı insan verir.
 
-Tümseği çukurdan ayırmak ve gerekirse yapay zeka bundan sonraya kalır.
-
 **Bisiklet:** Ölçüm bisikletle de yapılabilir; ilk sürüm için şart değildir. Bisiklet ve araba aynı yolda farklı sarsıldığı için puanları doğrudan karşılaştırılmaz, araç türü her kayıtta ayrı tutulur.
+
+## Sonrası: makine öğrenmesi
+
+1. **Karşılaştırma ölçüsü:** Yukarıdaki basit sarsıntı puanı. Makine öğrenmesi ancak bundan iyi sonuç verirse kullanılır.
+2. **Küçük bir model:** Sarsıntı, hız ve araç türünden, gözle verilen notu tahmin eder. Kendi bilgisayarında çalışır.
+3. **Tümseği çukurdan ayırma:** Daha çok örnek toplanınca.
+
+Model, eğitimde hiç görmediği yollarda denenir. Aynı yolun farklı geçişleri hem eğitime hem teste girmez; yoksa model yolu ezberleyip olduğundan iyi görünür. Bu yüzden modele geçmeden önce birkaç farklı yoldan kayıt ve not gerekir.
 
 ## Kullanım
 
