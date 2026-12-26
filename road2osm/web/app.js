@@ -650,7 +650,9 @@ function goRate(k) {
   const [a, b] = ratePlace(), done = Array.from({ length: rateCount() }, (_, i) => i).filter(rating).length;
   $("rate-place").textContent = `${range(a, b)} m`;
   $("rate-progress").textContent = `${done} / ${rateCount()}`;
-  press($("ratings"), rating(state.rate)?.value);
+  const given = rating(state.rate);
+  press($("ratings"), given?.value);
+  $("unrate").disabled = !given;
   drawSelection();
   map.flyToBounds(L.latLngBounds(stretch(a, b)), { maxZoom: 18, padding: [80, 80], duration: 0.4 });
 }
@@ -667,6 +669,21 @@ const rate = guard(async (value) => {
   goRate(next < rateCount() ? next : k);
 });
 
+/** Notu siler ve aynı parçada kalır; yanlış not hemen yeniden verilebilsin. */
+const unrate = guard(async () => {
+  const k = state.rate, old = rating(k);
+  if (!old) return;
+  const show = () => { drawRoad(); if (state.mode === "rate") goRate(state.rate); };
+  receive((await api("labels/delete", { recording: state.ids[0], id: old.id })).labels);
+  show();
+  toast("Rating deleted", guard(async () => {
+    const { kind, value, note, start_m, end_m } = old;
+    // Bu arada yeni not verildiyse yanına ikinci bir not eklenmesin; onun yerine geçsin.
+    await save({ id: rating(k)?.id, kind, value, note, start_m, end_m });
+    show();
+  }));
+});
+
 RATINGS.forEach((name, i) => {
   const button = element("button");
   button.dataset.value = i + 1;
@@ -676,6 +693,7 @@ RATINGS.forEach((name, i) => {
 });
 $("previous").onclick = () => goRate(state.rate - 1);
 $("next").onclick = () => goRate(state.rate + 1);
+$("unrate").onclick = unrate;
 
 function setMode(mode) {
   state.mode = mode;
@@ -759,7 +777,7 @@ $("copy").onclick = guard(async () => {
   await navigator.clipboard.writeText(text).catch(() => { throw new Error("The browser blocked copying"); });
   toast(`Copied ${place}`);
 });
-$("recording").onchange = guard((event) => { state.ids = [event.target.value]; state.active = 0; remember(); return load().then(() => state.mode === "rate" && setMode("rate")); });
+$("recording").onchange = guard((event) => { $("toast").hidden = true; state.ids = [event.target.value]; state.active = 0; remember(); return load().then(() => state.mode === "rate" && setMode("rate")); });
 $("metric").onchange = (event) => { state.metric = event.target.value; renderLegend(); drawRoad(); };
 for (const button of $("length").children) button.onclick = guard(() => { state.length = +button.dataset.value; remember(); return load(true); });
 for (const button of $("mode").children) button.onclick = () => setMode(button.dataset.value);
@@ -778,6 +796,7 @@ document.addEventListener("keydown", (event) => {
   const number = +event.key;
   if (state.mode === "rate") {
     if (number >= 1 && number <= 5) rate(number);
+    else if (event.key === "Delete") unrate();
     else if (event.key === "ArrowLeft") goRate(state.rate - 1);
     else if (event.key === "ArrowRight") goRate(state.rate + 1);
     else return;

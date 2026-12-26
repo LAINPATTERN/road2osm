@@ -115,7 +115,7 @@ Opens a page in the browser with the recordings in `data/`: a map, charts along 
   | 4 | You slow down or steer around holes |
   | 5 | You crawl; a low car could be damaged |
 
-  Rate the surface only, not traffic, curves, slopes or a single speed bump.
+  Rate the surface only, not traffic, curves, slopes or a single speed bump. To remove a wrong rating, go to its segment with the arrows and press **Delete**.
 - **Copy for Claude** copies the values and labels of the selection, or of the visible part, without coordinates.
 
 Labels are stored with their coordinates in `data/labels.json`, so they also appear on other recordings of the same road, in either direction. The page is only reachable from your own computer. Map images come from openstreetmap.org, which can therefore see which area you are looking at; recordings and labels are never sent.
