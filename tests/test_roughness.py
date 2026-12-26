@@ -76,6 +76,21 @@ class RoughnessTest(Base):
         result = scores(Route(recording, 25), recording)
         self.assertGreaterEqual(len(result), 39)
 
+    def test_tilt_does_not_depend_on_speed(self):
+        def holes(s):
+            return np.where((s >= 200) & (s < 400), 2.0 * np.sin(2 * np.pi * s / 5), 0.0)
+
+        for i, speed in enumerate((6, 20, 40)):
+            recording = self.make(f"car/{i}", speed_kmh=speed, length=600, stop=None, seed=i, tilt=holes)
+            result = scores(Route(recording), recording)
+            self.assertAlmostEqual(result[2].tilt_deg, 2 / np.sqrt(2), delta=0.35)
+            self.assertLess(result[0].tilt_deg, 0.3)
+
+    def test_long_climb_is_not_tilt(self):
+        climb = self.make("car/1", length=1000, stop=(550.0, 60.0), tilt=lambda s: 8 * np.sin(2 * np.pi * s / 400))
+        result = scores(Route(climb), climb)
+        self.assertLess(max(s.tilt_deg for s in result.values()), 0.4)
+
     def test_handled_phone_is_ignored(self):
         still = self.make("car/1", stop=None)
         moved = self.make("car/2", stop=None, handled_at=100.0)
@@ -89,7 +104,7 @@ class RoughnessTest(Base):
         self.make("car/1", length=500, stop=None)
         (self.root / "car/1/Gyroscope.csv").unlink()
         recording = self.load("car/1")
-        self.assertTrue(scores(Route(recording), recording))
+        self.assertTrue(all(np.isnan(s.tilt_deg) for s in scores(Route(recording), recording).values()))
         (self.root / "car/1/Gravity.csv").unlink()
         recording = self.load("car/1")
         with self.assertRaisesRegex(RecordingError, "Gravity"):

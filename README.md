@@ -79,6 +79,8 @@ Tests: `python -m unittest`
 
 The score is the RMS vertical acceleration between 1 and 20 Hz, in m/s², scaled to a speed of 30 km/h. It assumes that shaking grows with the square root of speed, which holds for general roughness in a simple suspension model. Isolated potholes do not follow this rule exactly: a very slow pass can score too low. The assumption still has to be checked with real passes at different speeds.
 
+**Tilt** is shown next to the score: how much the car's nose and sides move up and down (RMS, in degrees), from the gyroscope. Slopes longer than about 20 m are removed. A car crossing a pothole slowly shakes little but still tilts, so tilt can show bad road that the score misses. Braking and leaning in curves also cause some tilt. It is not part of the score yet.
+
 ## Privacy
 
 Raw recordings are not put in this repository, because the places where they start and end can reveal where you live. It is best to start and stop recording away from home. Recordings stay on your computer in `data/`; that folder and common recording formats are excluded by `.gitignore`.

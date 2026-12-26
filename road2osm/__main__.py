@@ -125,13 +125,13 @@ def _score(paths, length):
                 f" (1 = same order, 0 = unrelated); pass {j + 1} scores are {ratio:.2f}x pass {i + 1}"
             )
 
-    print("\nScore (speed in km/h); higher is rougher, - means not measured")
-    print("segment     metres" + "".join(f"  {f'pass {n}':>11}" for n in range(1, len(results) + 1)))
+    print("\nScore (speed in km/h, tilt in degrees); higher is rougher, - means not measured")
+    print("segment     metres" + "".join(f"  {f'pass {n}':>16}" for n in range(1, len(results) + 1)))
     for k in sorted(set().union(*results)):
         start = k * length
         end = min(start + length, route.length)
-        cells = (f"{r[k].value:.2f} ({r[k].speed_kmh:.0f})" if k in r else "-" for r in results)
-        print(f"{k + 1:7d}  {start:4.0f}-{end:<5.0f}" + "".join(f"  {cell:>11}" for cell in cells))
+        cells = (f"{r[k].value:.2f} ({r[k].speed_kmh:.0f}, {r[k].tilt_deg:.1f}°)" if k in r else "-" for r in results)
+        print(f"{k + 1:7d}  {start:4.0f}-{end:<5.0f}" + "".join(f"  {cell:>16}" for cell in cells))
     return 0
 
 

@@ -26,6 +26,8 @@ BAND_HZ = (1.0, 20.0)  # altı yokuş ve fren, üstü motor titreşimi
 MIN_SPEED_KMH = 2.0
 MIN_COMMON = 10  # tutarlılık için iki geçişte ortak parça sayısı en az bu olmalı
 SPEED_WINDOW_S = 5.0
+TILT_WINDOW_M = 20.0  # bundan uzun eğimler yokuştur, yol bozukluğu değil
+TILT_STEP_M = 0.25
 MIN_COVERAGE = 0.5  # parçanın en az yarısı ölçülmüş olmalı
 HANDLED_RAD_S = 1.5  # araba dönüşünden hızlı dönme: telefon oynamıştır
 HANDLED_WINDOW_S = 0.5
@@ -38,6 +40,7 @@ class Score:
     value: float  # düzeltilmiş puan
     raw: float  # düzeltilmemiş RMS, m/s²
     speed_kmh: float
+    tilt_deg: float  # burnun ve yanların inip kalkması (RMS, derece); jiroskop yoksa NaN
 
 
 def vertical(recording):
@@ -75,6 +78,30 @@ def handled(recording):
         np.abs(t - times[np.clip(after - 1, 0, len(times) - 1)]),
     )
     return nearest <= HANDLED_MARGIN_S
+
+
+def tilt(recording, at, usable):
+    """Arabanın burnunun ve yanlarının inip kalkması: rota üzerinde yer (m) ve açı (derece).
+
+    Çukurdan yavaş geçen araba az sarsılır ama yine eğilir; açı hıza pek bağlı değildir.
+    Dönme hızının yatay kısmı toplanıp açı bulunur, sonra 20 metrelik ortalama çıkarılır.
+    Dikey eksendeki dönme (viraj) sayılmaz. Fren ve virajda gövdenin yatması ise sayılır.
+    """
+    t = recording.acc_t
+    up = recording.gravity / np.linalg.norm(recording.gravity, axis=1)[:, None]
+    rate = recording.gyro - (recording.gyro * up).sum(axis=1)[:, None] * up
+    # Dururken sensör kayması birikmesin.
+    rate = np.where(usable[:, None], rate, 0.0)
+    angle = np.degrees(np.cumsum(rate * np.gradient(t)[:, None], axis=0))
+    place, first = np.unique(at[usable], return_index=True)
+    grid = np.arange(place[0], place[-1], TILT_STEP_M)
+    along = np.column_stack([np.interp(grid, place, column[usable][first]) for column in angle.T])
+    width = round(TILT_WINDOW_M / TILT_STEP_M) + 1
+    if len(grid) < width:
+        return grid, np.full(len(grid), np.nan)
+    weight = np.convolve(np.ones(len(grid)), np.ones(width), mode="same")
+    mean = np.column_stack([np.convolve(c, np.ones(width), mode="same") / weight for c in along.T])
+    return grid, np.linalg.norm(along - mean, axis=1)
 
 
 def _speed_kmh(route, recording):
@@ -127,6 +154,9 @@ def scores(route, recording):
     at, speed = _speed_kmh(route, recording)
     usable = (speed >= MIN_SPEED_KMH) & ~handled(recording)
     shake = band_pass(t, vertical(recording))
+    grid, lean = np.empty(0), np.empty(0)
+    if recording.gyro is not None and usable.sum() > 1:
+        grid, lean = tilt(recording, at, usable)
     result = {}
     for segment in route.split(recording):
         samples = segment.samples[usable[segment.samples]]
@@ -140,7 +170,9 @@ def scores(route, recording):
         raw = float(np.sqrt(np.mean(shake[samples] ** 2)))
         speed_kmh = metres / seconds * 3.6
         value = raw * (REFERENCE_KMH / speed_kmh) ** SPEED_EXPONENT
-        result[segment.index] = Score(segment.index, value, raw, speed_kmh)
+        here = lean[(grid >= segment.start_m) & (grid < segment.end_m)]
+        tilt_deg = float(np.sqrt(np.mean(here**2))) if len(here) else float("nan")
+        result[segment.index] = Score(segment.index, value, raw, speed_kmh, tilt_deg)
     return result
 
 
