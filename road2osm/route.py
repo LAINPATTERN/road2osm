@@ -66,6 +66,14 @@ class Route:
         y = np.radians(lat - self._lat0)
         return np.column_stack([x, y]) * EARTH_RADIUS_M
 
+    def coordinates(self, metre):
+        """Rotanın verilen metresindeki enlem ve boylam."""
+        k = int(np.clip(np.searchsorted(self._starts, metre, side="right") - 1, 0, len(self._starts) - 1))
+        x, y = self.points[k] + (metre - self._starts[k]) * self._directions[k]
+        lat = self._lat0 + np.degrees(y / EARTH_RADIUS_M)
+        lon = self._lon0 + np.degrees(x / (EARTH_RADIUS_M * np.cos(np.radians(self._lat0))))
+        return float(lat), float(lon)
+
     def locate(self, recording):
         """Her GPS noktasının rota üzerindeki yerini (metre) verir; bulunamayan NaN olur.
 

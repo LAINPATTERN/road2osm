@@ -93,6 +93,15 @@ class RouteTest(Base):
         self.assertAlmostEqual(speeds.min(), 12, delta=3)
         self.assertIn(int(np.argmin(speeds)), (11, 12))
 
+    def test_coordinates_match_gps(self):
+        recording = self.make("car/1", stop=None)
+        route = Route(recording)
+        located = route.locate(recording)
+        for i in range(5, len(located) - 5, 20):
+            lat, lon = route.coordinates(located[i])
+            off = np.hypot(lat - recording.lat[i], (lon - recording.lon[i]) * np.cos(np.radians(lat)))
+            self.assertLess(np.radians(off) * 6_371_000, 15)
+
     def test_no_sample_belongs_to_two_segments(self):
         recording = self.make("car/1")
         samples = np.concatenate([s.samples for s in Route(recording).split(recording)])

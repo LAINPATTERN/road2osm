@@ -67,6 +67,12 @@ python -m road2osm score data/car/pass1.zip data/car/pass2.zip
 
 The first recording is the reference route; the others are matched to it, so they must be driven in the same direction. Use `--length 25` for shorter segments.
 
+To see where a segment is, get a map link for a distance along the route. The links contain real coordinates, so do not share the ones near your home:
+
+```
+python -m road2osm where data/car/pass1.zip 8200
+```
+
 Tests: `python -m unittest`
 
 ### How the score works

@@ -26,14 +26,19 @@ def main(argv=None):
         command.add_argument(
             "--length", type=float, default=SEGMENT_M, metavar="M", help="segment length in metres (default: 100)"
         )
+    where = commands.add_parser("where", help="print map links for places along the route")
+    where.add_argument("recording", help="Sensor Logger zip or folder")
+    where.add_argument("metres", nargs="+", type=float, help="distance from the start of the route, e.g. 8200")
     commands.add_parser("example", help="write synthetic recordings to data/example")
     args = parser.parse_args(argv)
-    if args.command != "example" and not args.length >= 10:
+    if args.command in ("split", "score") and not args.length >= 10:
         parser.error("--length must be at least 10; GPS is not precise enough for shorter segments")
 
     if args.command == "example":
         return _example()
     try:
+        if args.command == "where":
+            return _where(args.recording, args.metres)
         return {"split": _split, "score": _score}[args.command](args.recordings, args.length)
     except recording.RecordingError as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -45,6 +50,18 @@ def _example():
     for seed, (name, speed) in enumerate(passes):
         synthetic.write_recording(f"data/example/{name}", speed_kmh=speed, seed=seed, roughness=_bumpy)
         print(f"data/example/{name}")
+    return 0
+
+
+def _where(path, metres):
+    route = Route(recording.load(path))
+    print("These links contain real coordinates; do not share the ones near your home.")
+    for metre in metres:
+        if not 0 <= metre <= route.length:
+            print(f"{metre:.0f} m: outside the route (0-{route.length:.0f} m)")
+            continue
+        lat, lon = route.coordinates(metre)
+        print(f"{metre:.0f} m: https://www.openstreetmap.org/?mlat={lat:.5f}&mlon={lon:.5f}#map=18/{lat:.5f}/{lon:.5f}")
     return 0
 
 
