@@ -1,0 +1,28 @@
+# Ham sürüş kayıtları: evin yerini gösterir, depoya GİRMEZ.
+/data/
+
+# Kayıtlar yanlışlıkla başka klasöre konursa diye yaygın biçimler.
+# Konum içermeyen bir dosya gerekirse tek tek istisna eklenir: !yol/dosya.csv
+*.[gG][pP][xX]
+*.[fF][iI][tT]
+*.[tT][cC][xX]
+*.[kK][mM][lL]
+*.[kK][mM][zZ]
+*.[nN][mM][eE][aA]
+*.[cC][sS][vV]
+*.[gG][eE][oO][jJ][sS][oO][nN]
+*.[pP][aA][rR][qQ][uU][eE][tT]
+*.[sS][qQ][lL][iI][tT][eE]
+*.[dD][bB]
+*.[zZ][iI][pP]
+
+# Gizli bilgiler
+.env
+.env.*
+
+# İşletim sistemi ve düzenleyici
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
