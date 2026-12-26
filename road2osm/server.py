@@ -23,6 +23,7 @@ FILES = {
 }
 MAX_BODY = 64 * 1024
 MAX_PASSES = 3
+LENGTHS = {"10": 10.0, "25": 25.0, "100": 100.0}  # GPS daha kısasını ayıramaz
 CSP = "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'"
 
 
@@ -77,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
             names = list(dict.fromkeys(query.get("id", [])))[:MAX_PASSES]
             if not names:
                 raise RecordingError("no recording chosen")
-            length = 100.0 if query.get("length") == ["100"] else 25.0
+            length = LENGTHS.get(query.get("length", [""])[0], 25.0)
             return self._send(200, self.server.library.review(names, length))
         if url.path == "/api/labels":
             name = query.get("id", [""])[0]

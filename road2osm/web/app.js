@@ -768,7 +768,7 @@ guard(async () => {
   }
   let last = {};
   try { last = JSON.parse(localStorage.getItem("road2osm")) ?? {}; } catch { /* bozuk kayıt yok sayılır */ }
-  state.length = last.length === 100 ? 100 : 25;
+  state.length = [10, 25, 100].includes(last.length) ? last.length : 25;
   state.ids = [state.recordings.some((r) => r.id === last.id) ? last.id : state.recordings[0].id];
   $("recording").replaceChildren(...state.recordings.map((r) => element("option", title(r.id), { value: r.id })));
   $("recording").value = state.ids[0];

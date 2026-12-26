@@ -98,6 +98,11 @@ class ServerTest(Base):
         self.assertGreater(len(review["passes"][1]["segments"]), 20)
         self.assertEqual(len(review["passes"][0]["shake"]), len(review["passes"][1]["shake"]))
 
+        for length, count in ((10, 58), (100, 6)):
+            short = json.loads(self.ask(f"api/review?id=car/pass1&length={length}")[1])
+            self.assertEqual(short["segment_m"], length)
+            self.assertGreaterEqual(len(short["passes"][0]["segments"]), count)
+
         label = {"recording": "car/pass1", "kind": "bump", "start_m": 200, "end_m": 200}
         status, body = self.ask("api/labels", label)
         self.assertEqual(status, 200)
