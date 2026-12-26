@@ -10,7 +10,7 @@ import math
 import re
 import sys
 
-from . import recording, roughness, synthetic
+from . import recording, roughness, server, synthetic
 from .route import SEGMENT_M, Route
 
 
@@ -28,6 +28,7 @@ def main(argv=None):
         command.add_argument(
             "--length", type=float, default=SEGMENT_M, metavar="M", help="segment length in metres (default: 100)"
         )
+    commands.add_parser("app", help="review recordings and label places in the browser")
     where = commands.add_parser("where", help="print map links for places along the route")
     where.add_argument("recording", help="Sensor Logger zip or folder")
     where.add_argument("metres", nargs="+", type=float, help="distance from the start of the route, e.g. 8200")
@@ -41,6 +42,8 @@ def main(argv=None):
 
     if args.command == "example":
         return _example()
+    if args.command == "app":
+        return server.run("data")
     try:
         if args.command == "where":
             return _where(args.recording, args.metres)

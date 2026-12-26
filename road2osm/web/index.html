@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>road2osm</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/leaflet/leaflet.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-mode="review">
+<header>
+  <h1>road2osm</h1>
+  <select id="recording" aria-label="Recording"></select>
+  <details id="compare" class="menu">
+    <summary>Compare</summary>
+    <div id="compare-list" class="popover"></div>
+  </details>
+  <div id="passes"></div>
+  <span class="space"></span>
+  <div class="segmented" id="length" role="group" aria-label="Segment length">
+    <button data-value="25">25 m</button><button data-value="100">100 m</button>
+  </div>
+  <div class="segmented" id="mode" role="group" aria-label="Mode">
+    <button data-value="review">Review</button><button data-value="rate">Rate</button>
+  </div>
+  <button id="copy" class="primary">Copy for Claude</button>
+</header>
+
+<main>
+  <div id="map-box">
+    <div id="map"></div>
+    <div id="legend">
+      <select id="metric" aria-label="Map colour">
+        <option value="score">Score</option>
+        <option value="tilt">Tilt</option>
+        <option value="speed">Speed</option>
+      </select>
+      <div id="ramp"></div>
+      <div class="ends"><span>0</span><span id="ramp-max"></span></div>
+    </div>
+  </div>
+
+  <aside>
+    <section id="editor">
+      <div class="place">
+        <input id="from" type="number" min="0" step="1" aria-label="From, metres" placeholder="From">
+        <span>–</span>
+        <input id="to" type="number" min="0" step="1" aria-label="To, metres" placeholder="To">
+        <span>m</span>
+        <button id="clear" class="quiet" aria-label="Clear selection">✕</button>
+      </div>
+      <div id="kinds"></div>
+      <div class="note">
+        <input id="note" maxlength="500" placeholder="Note" aria-label="Note">
+        <button id="delete" class="quiet" hidden>Delete</button>
+      </div>
+    </section>
+    <nav class="tabs" id="tabs">
+      <button data-value="labels">Labels <span id="label-count"></span></button>
+      <button data-value="segments">Segments</button>
+    </nav>
+    <div id="labels" class="list"></div>
+    <div id="segments" class="list" hidden><table>
+      <thead><tr><th>Metres</th><th>Score</th><th>Tilt</th><th>km/h</th></tr></thead><tbody></tbody>
+    </table></div>
+  </aside>
+</main>
+
+<div id="chart-box">
+  <canvas id="chart" tabindex="0" aria-label="Shaking, score, tilt and speed along the route"></canvas>
+  <button id="fit" class="quiet" hidden>Whole route</button>
+  <div id="tooltip" hidden></div>
+</div>
+
+<div id="rate-box">
+  <button id="previous" class="quiet" aria-label="Previous segment">←</button>
+  <div class="where"><strong id="rate-place"></strong><span id="rate-progress"></span></div>
+  <div id="ratings"></div>
+  <button id="next" class="quiet" aria-label="Next segment">→</button>
+</div>
+
+<div id="busy" hidden></div>
+<div id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>
+<div id="empty" hidden></div>
+<script src="/leaflet/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

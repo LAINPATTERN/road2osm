@@ -81,6 +81,21 @@ python -m road2osm find data/car/pass1.zip "40.00415, -39.98672"
 
 Tests: `python -m unittest`
 
+### Review app
+
+```
+python -m road2osm app
+```
+
+Opens a page in the browser with the recordings in `data/`: a map, charts along the route, labels and by-eye ratings.
+
+- Click or drag on the chart, or click the map, to pick a place; then choose a label or press its number.
+- Scroll to zoom the chart, hold Shift to move along it.
+- **Rate** hides the scores while you rate each 100 m from 1 (smooth) to 5 (very rough).
+- **Copy for Claude** copies the values and labels of the selection, or of the visible part, without coordinates.
+
+Labels are stored with their coordinates in `data/labels.json`, so they also appear on other recordings of the same road, in either direction. The page is only reachable from your own computer. Map images come from openstreetmap.org, which can therefore see which area you are looking at; recordings and labels are never sent.
+
 ### How the score works
 
 The score is the RMS vertical acceleration between 1 and 20 Hz, in m/s², scaled to a speed of 30 km/h. It assumes that shaking grows with the square root of speed, which holds for general roughness in a simple suspension model. Isolated potholes do not follow this rule exactly: a very slow pass can score too low. The assumption still has to be checked with real passes at different speeds.
@@ -98,5 +113,7 @@ This project is not affiliated with or endorsed by the OpenStreetMap Foundation.
 ## License
 
 Copyright (C) 2026 Ejderhan Sarp Bayram
+
+The app includes [Leaflet](https://leafletjs.com), which has its own [BSD 2-Clause license](road2osm/web/leaflet/LICENSE).
 
 This project is licensed under the GNU General Public License version 3 (GPL-3.0). The full text is in [LICENSE](LICENSE). Anyone who distributes the code or a modified version must keep the copyright notices and the license text, and provide the source code under the same license.

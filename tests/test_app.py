@@ -1,0 +1,120 @@
+# road2osm - telefon kaydından OpenStreetMap için yol önerisi
+# Copyright (C) 2026 Ejderhan Sarp Bayram
+# SPDX-License-Identifier: GPL-3.0-only
+import json
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from road2osm.labels import LabelError, Store
+from road2osm.route import Route
+from road2osm.server import Server
+from road2osm.synthetic import road_xy, write_recording
+from tests.test_split import Base
+
+
+class LabelTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.store = Store(self.root / "labels.json")
+        self.route = Route(self.make("car/1", length=1000, stop=None))
+        self.back = Route(
+            self.make("car/2", length=1000, stop=None, seed=9, path=lambda s: road_xy(1000 - s, 1000))
+        )
+
+    def add(self, **data):
+        return self.store.save(self.route, "car/1", {"kind": "bump", "start_m": 300, "end_m": 300} | data)
+
+    def test_label_is_found_on_the_way_back(self):
+        self.add()
+        self.add(kind="rough road", start_m=600, end_m=800, note="taşlı")
+        self.assertEqual([x["start_m"] for x in self.store.on_route(self.route, "car/1")], [300, 600])
+        rough, bump = self.store.on_route(self.back, "car/2")
+        self.assertAlmostEqual(bump["start_m"], 700, delta=20)
+        self.assertAlmostEqual(rough["start_m"], 200, delta=20)
+        self.assertAlmostEqual(rough["end_m"], 400, delta=20)
+        self.assertEqual(rough["note"], "taşlı")
+
+    def test_waiting_belongs_to_one_pass(self):
+        self.add(kind="waiting")
+        self.assertEqual(len(self.store.on_route(self.route, "car/1")), 1)
+        self.assertEqual(self.store.on_route(self.back, "car/2"), [])
+
+    def test_change_and_delete(self):
+        first, second = self.add(), self.add(start_m=500, end_m=500)
+        self.add(id=first, kind="pothole")
+        self.assertEqual([x["kind"] for x in self.store.on_route(self.route, "car/1")], ["pothole", "bump"])
+        self.store.delete(second)
+        self.assertEqual(len(self.store.on_route(self.route, "car/1")), 1)
+
+    def test_bad_labels_are_refused(self):
+        for bad in (
+            {"kind": "x"},
+            {"start_m": -5},
+            {"end_m": 5000},
+            {"start_m": "abc"},
+            {"start_m": float("nan")},
+            {"value": 3},
+            {"kind": "rating"},
+            {"kind": "rating", "value": 6},
+            {"note": "x" * 501},
+            {"id": "missing"},
+        ):
+            with self.subTest(bad), self.assertRaises(LabelError):
+                self.add(**bad)
+        self.assertFalse(self.store.path.exists())
+
+
+class ServerTest(Base):
+    def setUp(self):
+        super().setUp()
+        for i, name in enumerate(("car/pass1", "car-loaded/pass1")):
+            write_recording(self.root / name, length=600, stop=None, seed=i)
+        self.server = Server(self.root)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def ask(self, path, data=None, **headers):
+        body = None if data is None else json.dumps(data).encode()
+        headers = {"Content-Type": "application/json"} | {k.replace("_", "-"): v for k, v in headers.items()}
+        request = urllib.request.Request(self.server.url + path, body, headers)
+        try:
+            with urllib.request.urlopen(request) as answer:
+                return answer.status, answer.read()
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, error.read()
+
+    def test_review_and_labels(self):
+        recordings = json.loads(self.ask("api/recordings")[1])
+        self.assertEqual([r["id"] for r in recordings], ["car-loaded/pass1", "car/pass1"])
+        query = urllib.parse.urlencode({"id": ["car/pass1", "car-loaded/pass1"], "length": 25}, doseq=True)
+        status, body = self.ask(f"api/review?{query}")
+        self.assertEqual(status, 200)
+        review = json.loads(body)
+        self.assertEqual(len(review["passes"]), 2)
+        self.assertGreater(len(review["passes"][1]["segments"]), 20)
+        self.assertEqual(len(review["passes"][0]["shake"]), len(review["passes"][1]["shake"]))
+
+        label = {"recording": "car/pass1", "kind": "bump", "start_m": 200, "end_m": 200}
+        status, body = self.ask("api/labels", label)
+        self.assertEqual(status, 200)
+        saved = json.loads(body)["labels"][0]
+        self.assertEqual(set(saved), {"id", "kind", "value", "note", "start_m", "end_m"})
+        self.assertEqual(len(json.loads(self.ask("api/labels?id=car-loaded/pass1")[1])), 1)
+        self.ask("api/labels/delete", {"recording": "car/pass1", "id": saved["id"]})
+        self.assertEqual(json.loads(self.ask("api/labels?id=car/pass1")[1]), [])
+
+    def test_only_this_page_can_ask(self):
+        self.assertEqual(self.ask("")[0], 200)
+        self.assertEqual(self.ask("api/recordings", Host="evil.example")[0], 403)
+        self.assertEqual(self.ask("api/recordings", Origin="https://evil.example")[0], 403)
+        self.assertEqual(self.ask("api/labels", {}, Content_Type="text/plain")[0], 400)
+
+    def test_files_outside_the_page_are_not_served(self):
+        for path in ("../server.py", "%2e%2e/server.py", "data/labels.json", "leaflet/LICENSE"):
+            self.assertEqual(self.ask(path)[0], 404, path)
+        self.assertEqual(self.ask("api/review?id=../secret")[0], 400)
+        self.assertEqual(self.ask("api/labels?id=../secret")[0], 400)
