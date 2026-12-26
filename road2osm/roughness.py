@@ -21,7 +21,10 @@ from .recording import RecordingError
 REFERENCE_KMH = 30.0
 SPEED_EXPONENT = 0.5
 BAND_HZ = (1.0, 20.0)  # altı yokuş ve fren, üstü motor titreşimi
-MIN_SPEED_KMH = 5.0  # bundan yavaşken yapılan ölçümler sayılmaz (duruş, ışık)
+# Bundan yavaşı duruş sayılır. Düşük tutulur: çok bozuk yerden yürüme hızında geçilir,
+# o ölçümler atılırsa en kötü yerler puana girmez.
+MIN_SPEED_KMH = 2.0
+MIN_COMMON = 10  # tutarlılık için iki geçişte ortak parça sayısı en az bu olmalı
 SPEED_WINDOW_S = 5.0
 MIN_COVERAGE = 0.5  # parçanın en az yarısı ölçülmüş olmalı
 HANDLED_RAD_S = 1.5  # araba dönüşünden hızlı dönme: telefon oynamıştır
@@ -74,20 +77,55 @@ def handled(recording):
     return nearest <= HANDLED_MARGIN_S
 
 
-def scores(route, recording):
-    """Parça sırasından puana sözlük; güvenilir ölçülemeyen parçalar olmaz."""
+def _speed_kmh(route, recording):
+    """Her ivme ölçümünde rota üzerindeki yer (metre) ve hız; bilinmiyorsa NaN."""
     t = recording.acc_t
     at = route.positions(recording)
     half = SPEED_WINDOW_S / 2
     known = np.isfinite(at)
     if not known.any():
-        return {}
+        return at, np.full(len(t), np.nan)
     early = np.clip(t - half, t[known][0], t[known][-1])
     late = np.clip(t + half, t[known][0], t[known][-1])
     ahead = np.interp(late, t[known], at[known]) - np.interp(early, t[known], at[known])
     speed = ahead / np.maximum(late - early, 1e-9)
+    return at, np.where(known, speed * 3.6, np.nan)
 
-    usable = known & (speed * 3.6 >= MIN_SPEED_KMH) & ~handled(recording)
+
+def stopped(route, recording):
+    """Yolda dururken (ışık vb.) geçen süre (saniye) ve o sıradaki sarsıntı (RMS, m/s²).
+
+    Dururken yol sarsmaz; kalan titreşim motordan ve sensördendir. Puanlar buna
+    yakınsa yolu değil motoru ölçüyoruz demektir.
+    """
+    _, speed = _speed_kmh(route, recording)
+    still = (speed < MIN_SPEED_KMH / 2) & ~handled(recording)
+    seconds = float(still.sum() * np.median(np.diff(recording.acc_t)))
+    if not still.any():
+        return 0.0, float("nan")
+    return seconds, float(np.sqrt(np.mean(band_pass(recording.acc_t, vertical(recording))[still] ** 2)))
+
+
+def consistency(first, second):
+    """İki geçişin ortak parçalarında (sayı, sıra korelasyonu, ortanca puan oranı).
+
+    Sıra korelasyonu 1 ise iki geçiş parçaları aynı sıraya diziyor, 0 ise ilişki yok.
+    Ortak parça azsa None verir.
+    """
+    common = sorted(first.keys() & second.keys())
+    if len(common) < MIN_COMMON:
+        return None
+    a = np.array([first[k].value for k in common])
+    b = np.array([second[k].value for k in common])
+    ranks = [np.argsort(np.argsort(values)) for values in (a, b)]
+    return len(common), float(np.corrcoef(*ranks)[0, 1]), float(np.median(b / a))
+
+
+def scores(route, recording):
+    """Parça sırasından puana sözlük; güvenilir ölçülemeyen parçalar olmaz."""
+    t = recording.acc_t
+    at, speed = _speed_kmh(route, recording)
+    usable = (speed >= MIN_SPEED_KMH) & ~handled(recording)
     shake = band_pass(t, vertical(recording))
     result = {}
     for segment in route.split(recording):

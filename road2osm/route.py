@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Ejderhan Sarp Bayram
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Yolu 100 metrelik parçalara böler.
+"""Yolu eşit parçalara (varsayılan 100 metre) böler.
 
 Parçalar her geçişte yolun aynı yerine denk gelmeli. Bu yüzden her kaydın kendi
 kat ettiği mesafe değil, tek bir referans geçişin çizgisi kullanılır: öteki
@@ -27,7 +27,7 @@ EARTH_RADIUS_M = 6_371_000.0
 
 @dataclass
 class Segment:
-    index: int  # 0: rotanın ilk 100 metresi
+    index: int  # 0: rotanın ilk parçası
     start_m: float
     end_m: float
     samples: np.ndarray  # bu parçaya düşen ivme ölçümlerinin sıra numaraları
@@ -39,7 +39,8 @@ class Segment:
 class Route:
     """Referans geçişin GPS çizgisi."""
 
-    def __init__(self, recording):
+    def __init__(self, recording, segment_m=SEGMENT_M):
+        self.segment_m = segment_m
         good = recording.accuracy <= MAX_ACCURACY_M
         if good.sum() < 2:
             raise RecordingError(f"{recording.name}: not enough accurate GPS points")
@@ -121,7 +122,7 @@ class Route:
         t = recording.acc_t
         at = self.positions(recording)
         known = np.isfinite(at)
-        index = np.where(known, np.nan_to_num(at) // SEGMENT_M, -1).astype(int)
+        index = np.where(known, np.nan_to_num(at) // self.segment_m, -1).astype(int)
         segments = []
         for k in np.unique(index[known]):
             samples = np.flatnonzero(index == k)
@@ -130,8 +131,8 @@ class Route:
             metres = float(np.diff(at[samples])[steps].sum())
             if seconds <= 0:
                 continue
-            start = k * SEGMENT_M
-            end = min(start + SEGMENT_M, self.length)
+            start = k * self.segment_m
+            end = min(start + self.segment_m, self.length)
             segments.append(
                 Segment(
                     index=int(k),

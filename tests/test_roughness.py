@@ -4,7 +4,7 @@
 import numpy as np
 
 from road2osm.recording import RecordingError
-from road2osm.roughness import handled, scores
+from road2osm.roughness import consistency, handled, scores, stopped
 from road2osm.route import Route
 from tests.test_split import Base
 
@@ -39,7 +39,42 @@ class RoughnessTest(Base):
         result = scores(Route(waiting), waiting)
         others = spread(result, [k for k in result if 1 <= k <= 28 and k not in (11, 12, 13)])
         self.assertAlmostEqual(result[12].value, np.median(others), delta=0.12)
-        self.assertGreater(result[12].speed_kmh, 25)
+        # Bekleme atılmasa hız 5 km/sa çıkardı. Kalkış ve duruşun birkaç saniyesi hıza
+        # girer ama puanı değiştirmez: o sırada ne sarsıntı ne ilerleme vardır.
+        self.assertGreater(result[12].speed_kmh, 20)
+
+    def test_crawling_over_bad_road_is_scored(self):
+        crawl = self.make("car/1", speed_kmh=4, length=600, stop=None, roughness=lambda s: np.full(len(s), 2.0))
+        result = scores(Route(crawl), crawl)
+        self.assertGreaterEqual(len(result), 5)
+        self.assertAlmostEqual(result[2].speed_kmh, 4, delta=0.7)
+
+    def test_stopped_time_and_shaking(self):
+        waiting = self.make("car/1", stop=(1250.0, 60.0))
+        seconds, shake = stopped(Route(waiting), waiting)
+        self.assertAlmostEqual(seconds, 57, delta=8)
+        self.assertLess(shake, 0.15)
+
+    def test_consistency(self):
+        def wavy(s):
+            return 0.5 + 0.4 * np.sin(s / 150)
+
+        first = self.make("car/1", stop=None, seed=1, roughness=wavy)
+        second = self.make("car/2", stop=None, seed=2, speed_kmh=25, roughness=lambda s: 0.6 * wavy(s))
+        flat = self.make("car/3", stop=None, seed=3)
+        route = Route(first)
+        a, b, c = (scores(route, r) for r in (first, second, flat))
+        count, rank, ratio = consistency(a, b)
+        self.assertGreaterEqual(count, 28)
+        self.assertGreater(rank, 0.9)
+        self.assertAlmostEqual(ratio, 0.6, delta=0.06)
+        self.assertLess(abs(consistency(a, c)[1]), 0.5)
+        self.assertIsNone(consistency(a, {}))
+
+    def test_segment_length(self):
+        recording = self.make("car/1", length=1000, stop=None)
+        result = scores(Route(recording, 25), recording)
+        self.assertGreaterEqual(len(result), 39)
 
     def test_handled_phone_is_ignored(self):
         still = self.make("car/1", stop=None)

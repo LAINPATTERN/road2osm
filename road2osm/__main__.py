@@ -5,6 +5,7 @@
 """Komut satırı: python -m road2osm --help"""
 
 import argparse
+import itertools
 import sys
 
 from . import recording, roughness, synthetic
@@ -15,20 +16,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="road2osm")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (
-        ("split", "split recordings into 100 m segments"),
+        ("split", "split recordings into segments of equal length"),
         ("score", "give each segment a speed-corrected roughness score"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument(
             "recordings", nargs="+", help="Sensor Logger zip or folder; the first one is the reference route"
         )
+        command.add_argument(
+            "--length", type=float, default=SEGMENT_M, metavar="M", help="segment length in metres (default: 100)"
+        )
     commands.add_parser("example", help="write synthetic recordings to data/example")
     args = parser.parse_args(argv)
+    if args.command != "example" and not args.length >= 10:
+        parser.error("--length must be at least 10; GPS is not precise enough for shorter segments")
 
     if args.command == "example":
         return _example()
     try:
-        return {"split": _split, "score": _score}[args.command](args.recordings)
+        return {"split": _split, "score": _score}[args.command](args.recordings, args.length)
     except recording.RecordingError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
@@ -47,10 +53,10 @@ def _bumpy(s):
     return 0.5 + 1.0 * ((s >= 1000) & (s < 1500))
 
 
-def _load(paths):
+def _load(paths, length):
     """Kayıtları ve ilk kayıttan çıkan referans rotayı verir."""
     recordings = [recording.load(path) for path in paths]
-    route = Route(recordings[0])
+    route = Route(recordings[0], length)
     print(f"Route: {route.length:.0f} m (from pass 1)")
     return recordings, route
 
@@ -58,8 +64,8 @@ def _load(paths):
 # Dosya adında sokak adı olabildiği için çıktılarda yalnızca sıra numarası yazar.
 
 
-def _split(paths):
-    recordings, route = _load(paths)
+def _split(paths, length):
+    recordings, route = _load(paths, length)
     for number, item in enumerate(recordings, 1):
         segments = route.split(item)
         covered = sum(s.coverage * (s.end_m - s.start_m) for s in segments) / route.length
@@ -77,8 +83,8 @@ def _split(paths):
     return 0
 
 
-def _score(paths):
-    recordings, route = _load(paths)
+def _score(paths, length):
+    recordings, route = _load(paths, length)
     results = []
     for number, item in enumerate(recordings, 1):
         results.append(roughness.scores(route, item))
@@ -87,15 +93,26 @@ def _score(paths):
             note += "; no Gyroscope, so moments when the phone moved could not be removed"
         else:
             note += f"; phone moved {roughness.handled(item).mean() * 100:.1f}% of the time"
+        seconds, shake = roughness.stopped(route, item)
+        if seconds >= 5:
+            note += f"; shaking while stopped {shake:.2f} m/s² ({seconds:.0f} s)"
         print(f"Pass {number} ({item.vehicle}): {note}")
     if len({item.vehicle for item in recordings}) > 1:
         print("Warning: vehicle types differ; scores of these passes cannot be compared with each other.")
+    for (i, a), (j, b) in itertools.combinations(enumerate(recordings), 2):
+        found = roughness.consistency(results[i], results[j]) if a.vehicle == b.vehicle else None
+        if found:
+            count, rank, ratio = found
+            print(
+                f"Consistency of passes {i + 1} and {j + 1}: rank correlation {rank:.2f} over {count} segments"
+                f" (1 = same order, 0 = unrelated); pass {j + 1} scores are {ratio:.2f}x pass {i + 1}"
+            )
 
     print("\nScore (speed in km/h); higher is rougher, - means not measured")
     print("segment     metres" + "".join(f"  {f'pass {n}':>11}" for n in range(1, len(results) + 1)))
     for k in sorted(set().union(*results)):
-        start = k * SEGMENT_M
-        end = min(start + SEGMENT_M, route.length)
+        start = k * length
+        end = min(start + length, route.length)
         cells = (f"{r[k].value:.2f} ({r[k].speed_kmh:.0f})" if k in r else "-" for r in results)
         print(f"{k + 1:7d}  {start:4.0f}-{end:<5.0f}" + "".join(f"  {cell:>11}" for cell in cells))
     return 0

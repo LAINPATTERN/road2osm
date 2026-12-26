@@ -2,7 +2,7 @@
 
 An experiment that extracts road properties from a phone's GPS, accelerometer and gyroscope recordings and turns them into **suggestions** for [OpenStreetMap](https://www.openstreetmap.org).
 
-> **Status:** Early stage. It reads recordings, splits the road into 100 m segments and gives each segment a roughness score. Reading and splitting have been checked on one real recording; the score has only been tried on synthetic data.
+> **Status:** Early stage. It reads recordings, splits the road into 100 m segments and gives each segment a roughness score. On the first real recording the scores broadly matched the driver's memory of the road; they have not been checked with repeated passes yet.
 
 ## Idea
 
@@ -21,7 +21,7 @@ road2osm never writes to OpenStreetMap on its own. It only produces suggestions;
 1. **Record:** Drive the same route several times in the same direction, adding passes over time. Passes at different speeds are useful.
 2. **Split:** Divide the road into 100 m segments that cover the same place in every pass. *(done)*
 3. **Score:** Give each segment a roughness score corrected for speed. Stops and moments when the phone was moved are left out. *(first version done)*
-4. **Consistency:** Check whether a segment gets a similar score in every pass.
+4. **Consistency:** Check whether a segment gets a similar score in every pass. *(calculation done, waiting for a second real pass)*
 5. **Compare:** Compare the scores with ratings made by eye without seeing the scores.
 6. **Suggest:** Use the result as a hint for the OSM [`smoothness`](https://wiki.openstreetmap.org/wiki/Key:smoothness) tag. That tag describes which vehicles can use the road, not how much it shakes, so a human decides.
 
@@ -65,7 +65,7 @@ python -m road2osm split data/car/pass1.zip
 python -m road2osm score data/car/pass1.zip data/car/pass2.zip
 ```
 
-The first recording is the reference route; the others are matched to it.
+The first recording is the reference route; the others are matched to it, so they must be driven in the same direction. Use `--length 25` for shorter segments.
 
 Tests: `python -m unittest`
 
