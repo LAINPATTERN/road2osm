@@ -33,7 +33,8 @@ const state = {
 let waiting = 0;
 async function api(path, body) {
   waiting++;
-  $("busy").hidden = false;
+  // Kısa isteklerde çubuk yanıp sönmesin.
+  const slow = setTimeout(() => ($("busy").hidden = false), 300);
   try {
     const options = body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
     const answer = await fetch("/api/" + path, options);
@@ -41,6 +42,7 @@ async function api(path, body) {
     if (!answer.ok) throw new Error(data.error);
     return data;
   } finally {
+    clearTimeout(slow);
     if (--waiting === 0) $("busy").hidden = true;
   }
 }
@@ -185,7 +187,7 @@ function drawPins() {
     L.marker(place((label.start_m + label.end_m) / 2), {
       icon: L.divIcon({ html: box, className: "", iconSize: [24, 24] }), title: label.kind, keyboard: false,
       zIndexOffset: label.id === state.editing ? 1000 : 0,
-    }).on("click", () => edit(label)).addTo(pinLayer);
+    }).on("click", () => pick(label)).addTo(pinLayer);
   }
 }
 
@@ -223,13 +225,15 @@ map.on("click", (event) => {
   const metre = nearestMetre(event.latlng, 25);
   if (state.mode === "rate") {
     if (metre != null) goRate(Math.floor(metre / RATE_M));
+  } else if (state.mode === "marks") {
+    if (metre != null) moveMark(metre);
   } else {
     select(metre == null ? null : [metre, metre]);
     if (metre != null) reveal(metre, metre);
   }
 });
 map.on("mousemove", (event) => {
-  if (state.data && state.mode === "review") hover(nearestMetre(event.latlng, 25));
+  if (state.data && state.mode !== "rate") hover(nearestMetre(event.latlng, 25));
 });
 map.on("mouseout", () => hover(null));
 
@@ -446,8 +450,9 @@ canvas.addEventListener("pointerdown", (event) => {
   if (y < 24) {
     const near = state.labels.filter((l) => l.kind !== "rating" && l.end_m >= state.view[0] && l.start_m <= state.view[1])
       .map((l) => [Math.abs(labelX(l) - x), l]).sort((a, b) => a[0] - b[0])[0];
-    if (near && near[0] <= 12) {
-      edit(near[1]);
+    if (near && near[0] <= 12 && (state.mode !== "marks" || near[1].pending)) {
+      // Seçili işaret sürüklenirken görünüm yerinden oynamasın.
+      if (state.mode !== "marks" || near[1].id !== state.editing) pick(near[1]);
       canvas.setPointerCapture(event.pointerId);
       drag = { x, label: near[1], moved: false };
       return;
@@ -474,12 +479,14 @@ canvas.addEventListener("pointermove", (event) => {
       return hover(a + shift);
     }
     const to = inside(x);
-    select([Math.min(drag.from, to), Math.max(drag.from, to)]);
+    if (state.mode === "marks") moveMark(to, drag.from);
+    else select([Math.min(drag.from, to), Math.max(drag.from, to)]);
   }
   hover(x >= LEFT && x <= canvas.clientWidth - RIGHT ? inside(x) : null);
 });
 canvas.addEventListener("pointerup", () => {
   if (drag?.label) { if (drag.moved) update(); }
+  else if (state.mode === "marks") { if (drag && !drag.bar && !drag.moved) moveMark(drag.from); }
   else if (drag && !drag.bar && !drag.moved) select([drag.from, drag.from]);
   drag = null;
 });
@@ -580,6 +587,7 @@ const update = guard(async () => {
   state.moved.set(label.id, [...state.selection]);
   receive(state.labels);
   renderLabels();
+  if (state.mode === "marks") showMark();
 });
 
 function readPlace() {
@@ -609,6 +617,7 @@ $("delete").onclick = remove;
 function renderLabels() {
   const shown = state.labels.filter((label) => label.kind !== "rating");
   $("label-count").textContent = shown.length || "";
+  $("mark-count").textContent = marks().length || "";
   $("labels").replaceChildren(...shown.map((label) => {
     const row = element("button", null, { className: "item" });
     row.dataset.id = label.id;
@@ -635,6 +644,119 @@ function renderSegments() {
     return row;
   }));
 }
+
+/* ---------- telefon işaretlerini onaylama ---------- */
+
+const marks = () => state.labels.filter((label) => label.pending);
+const mark = () => marks().find((label) => label.id === state.editing);
+const pick = (label) => (state.mode !== "marks" ? edit(label) : label.pending && goMark(label));
+let markKind = null;
+
+function goMark(label) {
+  hover(null);
+  select(label ? [label.start_m, label.end_m] : null, label?.id ?? null);
+  markKind = label?.kind ?? null;
+  showMark();
+  if (label) goTo(label.start_m, label.end_m);
+}
+
+function showMark() {
+  const all = marks(), now = mark(), index = all.indexOf(now);
+  $("mark-place").textContent = now ? `${range(...state.selection)} m` : "No marks left";
+  const near = now && state.labels.filter((l) => !l.pending && l.kind !== "rating")
+    .map((l) => [Math.max(l.start_m - state.selection[1], state.selection[0] - l.end_m, 0), l])
+    .filter(([distance]) => distance <= 40).sort((a, b) => a[0] - b[0])[0]?.[1];
+  $("mark-near").textContent = !now ? "" : `${index + 1} / ${all.length}` + (near ? ` · ${near.kind} at ${range(near.start_m, near.end_m)}` : "");
+  press($("mark-kinds"), markKind);
+  for (const button of $("mark-box").querySelectorAll("button")) button.disabled = !now;
+  $("mark-snap").disabled = !now || now.end_m - now.start_m >= 1;
+}
+
+const isRange = () => state.selection[1] - state.selection[0] >= 1;
+
+/** Noktayı oraya taşır; uzun yerde yakın ucu taşır ya da sürüklenen aralığı alır. */
+function moveMark(metre, from = null) {
+  const now = mark();
+  if (!now) return;
+  let next = [metre, metre];
+  if (isRange()) {
+    const [a, b] = state.selection;
+    if (from != null) next = [from, metre];
+    else next = Math.abs(metre - a) < Math.abs(metre - b) ? [metre, b] : [a, metre];
+    next.sort((x, y) => x - y);
+    if (next[1] - next[0] < 1) return;
+  }
+  state.moved.set(now.id, next);
+  receive(state.labels);
+  select(next, now.id);
+  showMark();
+}
+
+/** Yolcu biraz geç basar: hemen öncesindeki en güçlü sarsıntıya taşır. */
+function snapMark() {
+  if (!mark() || isRange()) return;
+  const shake = state.data.passes[state.active].shake, at = Math.round(state.selection[0]);
+  let best = null;
+  for (let m = Math.max(0, at - 35); m <= Math.min(shake.length - 1, at + 8); m++) if (shake[m] != null && (best == null || shake[m] > shake[best])) best = m;
+  if (best != null) moveMark(best + 0.5);
+}
+
+const stepMark = (step) => { const all = marks(), i = all.indexOf(mark()) + step; if (all[i]) goMark(all[i]); };
+
+/** İşaret işlendikten sonra yoldaki sıradakine geçer. */
+function followingMark(start) {
+  renderLabels();
+  goMark(marks().find((label) => label.start_m >= start) ?? marks()[0]);
+}
+
+const acceptMark = guard(async () => {
+  const now = mark();
+  if (!now) return;
+  const [start_m, end_m] = state.selection, kind = markKind, recording = state.ids[0], before = new Set(state.labels.map((l) => l.id));
+  const id = await save({ mark: now.id, kind, start_m, end_m, note: "" });
+  if (!id) return;
+  followingMark(now.start_m);
+  toast(`${kind} accepted`, guard(async () => {
+    // Aynı yerde zaten var olan bir işaretle birleştiyse o işaret silinmemeli.
+    if (!before.has(id)) await api("labels/delete", { recording, id });
+    await restoreMark(recording, now.id);
+  }));
+});
+
+const deleteMark = guard(async () => {
+  const now = mark(), recording = state.ids[0];
+  if (!now) return;
+  receive((await api("marks", { recording, mark: now.id })).labels);
+  followingMark(now.start_m);
+  toast(`${now.kind} deleted`, guard(() => restoreMark(recording, now.id)));
+});
+
+async function restoreMark(recording, id) {
+  receive((await api("marks", { recording, mark: id, undo: true })).labels);
+  renderLabels();
+  if (state.mode === "marks") goMark(marks().find((label) => label.id === id));
+}
+
+function setMarkKind(kind) {
+  if (!mark()) return;
+  markKind = kind;
+  showMark();
+}
+
+for (const [kind, path] of Object.entries(KINDS)) {
+  const button = element("button");
+  button.dataset.value = kind;
+  button.append(icon(path), element("span", kind[0].toUpperCase() + kind.slice(1)));
+  button.onclick = () => setMarkKind(kind);
+  $("mark-kinds").append(button);
+}
+$("mark-previous").onclick = () => stepMark(-1);
+$("mark-next").onclick = () => stepMark(1);
+$("mark-snap").onclick = snapMark;
+$("mark-delete").onclick = deleteMark;
+$("mark-accept").onclick = acceptMark;
+// Tıklanan düğme odağı almasın; Enter hep onaylasın.
+$("mark-box").addEventListener("pointerdown", (event) => event.preventDefault());
 
 /* ---------- gözle not verme ---------- */
 
@@ -706,7 +828,13 @@ function setMode(mode) {
   if (mode === "rate") {
     const first = Array.from({ length: rateCount() }, (_, i) => i).find((k) => !rating(k));
     goRate(first ?? 0);
-  } else fitMap();
+  } else if (mode === "marks") {
+    goMark(mark() ?? marks()[0]);
+  } else {
+    select(null);
+    setView(0, state.data.length_m);
+    fitMap();
+  }
 }
 
 /* ---------- üst çubuk ---------- */
@@ -777,7 +905,7 @@ $("copy").onclick = guard(async () => {
   await navigator.clipboard.writeText(text).catch(() => { throw new Error("The browser blocked copying"); });
   toast(`Copied ${place}`);
 });
-$("recording").onchange = guard((event) => { $("toast").hidden = true; state.ids = [event.target.value]; state.active = 0; remember(); return load().then(() => state.mode === "rate" && setMode("rate")); });
+$("recording").onchange = guard((event) => { $("toast").hidden = true; state.ids = [event.target.value]; state.active = 0; remember(); return load().then(() => state.mode !== "review" && setMode(state.mode)); });
 $("metric").onchange = (event) => { state.metric = event.target.value; renderLegend(); drawRoad(); };
 for (const button of $("length").children) button.onclick = guard(() => { state.length = +button.dataset.value; remember(); return load(true); });
 for (const button of $("mode").children) button.onclick = () => setMode(button.dataset.value);
@@ -799,6 +927,14 @@ document.addEventListener("keydown", (event) => {
     else if (event.key === "Delete") unrate();
     else if (event.key === "ArrowLeft") goRate(state.rate - 1);
     else if (event.key === "ArrowRight") goRate(state.rate + 1);
+    else return;
+  } else if (state.mode === "marks") {
+    if (event.key === "Enter") { if (event.target.closest("#mark-box button")) return; acceptMark(); }
+    else if (number >= 1 && number <= Object.keys(KINDS).length) setMarkKind(Object.keys(KINDS)[number - 1]);
+    else if (event.key.toLowerCase() === "s") snapMark();
+    else if (event.key === "Delete") deleteMark();
+    else if (event.key === "ArrowLeft") stepMark(-1);
+    else if (event.key === "ArrowRight") stepMark(1);
     else return;
   } else {
     const [low, high] = state.view, step = (high - low) / 10;

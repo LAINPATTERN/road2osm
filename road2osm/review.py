@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from . import recording, roughness
+from .labels import marks_on_route
 from .recording import RecordingError
 from .route import Route
 
@@ -31,6 +32,13 @@ class Library:
 
     def mark_files(self):
         return [self.root / name for name, kind in self._scan() if kind == MARKS]
+
+    def marks(self, name):
+        """Telefon işaretlerinin bu kaydın rotasındaki yerleri; dosyalar değişmedikçe bir kez hesaplanır."""
+        route, item, files = self.route(name), self.load(name), self.mark_files()
+        versions = tuple((str(file), file.stat().st_mtime_ns) for file in files)
+        key = ("marks", name, self._path(name)[1], versions)
+        return self._remember(key, lambda: marks_on_route(route, item, files))
 
     def _scan(self):
         """data/ içindeki kayıtlar ve işaret dosyaları: (ad, araç türü ya da MARKS)."""

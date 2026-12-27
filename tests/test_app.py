@@ -9,7 +9,7 @@ import urllib.request
 
 import numpy as np
 
-from road2osm.labels import LabelError, Store
+from road2osm.labels import LabelError, Store, marks_on_route
 from road2osm.recording import load
 from road2osm.review import Library
 from road2osm.route import Route
@@ -103,7 +103,7 @@ class PhoneTest(Base):
         marks = self.root / "phone/x_marks"
         write_marks(self.root / "car/1", marks, 12, [("bump", 80, 80), ("rough road", 20, 40)], shift=1.0)
         store, route = Store(self.root / "labels.json"), Route(item)
-        rough, bump = sorted(store.pending(route, item, [marks]), key=lambda m: m["start_m"])
+        rough, bump = sorted(store.pending(marks_on_route(route, item, [marks])), key=lambda m: m["start_m"])
         self.assertAlmostEqual(bump["start_m"], 800, delta=25)
         self.assertAlmostEqual(rough["start_m"], 200, delta=25)
         self.assertAlmostEqual(rough["end_m"], 400, delta=25)
@@ -113,15 +113,15 @@ class PhoneTest(Base):
         marks = self.root / "phone/x_marks"
         write_marks(self.root / "car/1", marks, 0, [("bump", 30, 30), ("pothole", 50, 50), ("bump", 9999, 9999)])
         store, route = Store(self.root / "labels.json"), Route(item)
-        found = store.pending(route, item, [marks])
+        found = store.pending(marks_on_route(route, item, [marks]))
         self.assertEqual([m["kind"] for m in found], ["bump", "pothole"])
         store.save(route, "car/1", {"kind": "bump", "start_m": 300, "end_m": 300})
         for mark in found:
             store.finish(mark["id"])
-        self.assertEqual(store.pending(route, item, [marks]), [])
+        self.assertEqual(store.pending(marks_on_route(route, item, [marks])), [])
         self.assertEqual(len(store.on_route(route, "car/1")), 1)
         store.finish(found[1]["id"], undo=True)
-        self.assertEqual([m["kind"] for m in store.pending(route, item, [marks])], ["pothole"])
+        self.assertEqual([m["kind"] for m in store.pending(marks_on_route(route, item, [marks]))], ["pothole"])
 
     def test_vehicle_comes_from_the_phone_file(self):
         write_recording(self.root / "phone/a", length=300, stop=None)

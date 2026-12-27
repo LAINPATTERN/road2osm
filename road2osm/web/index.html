@@ -22,7 +22,7 @@
     <button data-value="10">10 m</button><button data-value="25">25 m</button><button data-value="100">100 m</button>
   </div>
   <div class="segmented" id="mode" role="group" aria-label="Mode">
-    <button data-value="review">Review</button><button data-value="rate">Rate</button>
+    <button data-value="review">Review</button><button data-value="marks">Marks <span id="mark-count"></span></button><button data-value="rate">Rate</button>
   </div>
   <button id="copy" class="primary">Copy for Claude</button>
 </header>
@@ -71,6 +71,16 @@
   <canvas id="chart" tabindex="0" aria-label="Shaking, score, tilt and speed along the route"></canvas>
   <button id="fit" class="quiet" hidden>Whole route</button>
   <div id="tooltip" hidden></div>
+</div>
+
+<div id="mark-box">
+  <button id="mark-previous" class="quiet" aria-label="Previous mark">←</button>
+  <div class="where"><strong id="mark-place"></strong><span id="mark-near"></span></div>
+  <div id="mark-kinds"></div>
+  <button id="mark-snap" class="quiet" title="Move to the strongest shaking just before (S)">Snap</button>
+  <button id="mark-delete" class="quiet" title="Delete">Delete</button>
+  <button id="mark-accept" class="primary" title="Enter">Accept</button>
+  <button id="mark-next" class="quiet" aria-label="Next mark">→</button>
 </div>
 
 <div id="rate-box">

@@ -57,7 +57,7 @@ python -m road2osm score data/example/car/pass1 data/example/car/pass2
 - **Record** runs on the phone that lies still in the vehicle. Choose the vehicle, start, and do not touch it until the end; the screen can be off.
 - **Mark** runs on a passenger's phone. A tap marks a bump, pothole or surface change; *Rough road* is tapped once where it starts and once where it ends.
 
-Both save a zip in `Download/road2osm` on the phone. Copy it anywhere under `data/`, for example `data/phone/`; the vehicle type is stored inside. Marks appear in the review app as *New*: drag each one to the right place on the chart, then press its label to accept it, or delete it.
+Both save a zip in `Download/road2osm` on the phone. Copy it anywhere under `data/`, for example `data/phone/`; the vehicle type is stored inside. In the review app, **Marks** goes through them one by one: click the chart to move a mark to the right place, then press Enter to accept it or Delete to drop it.
 
 The app has no internet permission, so it cannot send recordings anywhere by itself. To build it, install the Android SDK and run `./gradlew assembleDebug` in `android/`. It has not been tested on a drive yet.
 

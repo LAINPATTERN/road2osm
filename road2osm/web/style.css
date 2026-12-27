@@ -134,6 +134,23 @@ tbody tr:hover, tbody tr.active { background: var(--hover); }
 #ratings button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 #ratings b { display: block; font-size: 16px; }
 #ratings button span { color: inherit; opacity: .7; font-size: 12px; }
+#mark-box { display: none; align-items: center; justify-content: center; gap: 10px; padding: 12px; background: var(--surface); border-top: 1px solid var(--line); }
+#mark-box .where { width: 170px; }
+#mark-box strong { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+#mark-box .where span { display: block; min-height: 18px; color: var(--ink-2); white-space: nowrap; }
+#mark-box > button { height: 40px; flex: none; }
+#mark-box button:disabled { opacity: .45; cursor: default; }
+#mark-kinds { display: flex; gap: 6px; }
+#mark-kinds button {
+  display: grid; justify-items: center; gap: 2px; min-width: 74px; padding: 6px 8px; font-size: 12px; white-space: nowrap;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+#mark-kinds button:hover:not(:disabled) { background: var(--hover); }
+#mark-kinds button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+[data-mode=marks] #mark-box { display: flex; }
+[data-mode=marks] :is(aside, #copy) { display: none; }
+[data-mode=marks] main { grid-template-columns: minmax(0, 1fr); }
+[data-mode=marks] #toast { bottom: 88px; }
 [data-mode=rate] #rate-box { display: flex; }
 [data-mode=rate] :is(#chart-box, #legend, aside, #length, #copy, #compare, #passes) { display: none; }
 [data-mode=rate] main { grid-template-columns: minmax(0, 1fr); }

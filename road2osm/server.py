@@ -116,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _labels(self, route, name):
         server = self.server
-        waiting = server.labels.pending(route, server.library.load(name), server.library.mark_files())
+        waiting = server.labels.pending(server.library.marks(name))
         return sorted(server.labels.on_route(route, name) + waiting, key=lambda label: label["start_m"])
 
     def _send(self, status, body, content_type="application/json"):

@@ -99,26 +99,11 @@ class Store:
             done = [item for item in data["done"] if item != mark_id]
             self._write(data["labels"], done if undo else [*done, mark_id])
 
-    def pending(self, route, item, files):
-        """Telefonda konmuş, henüz onaylanmamış işaretlerin bu rotadaki yerleri."""
+    def pending(self, marks):
+        """marks_on_route() sonucundan henüz onaylanmamış ya da silinmemiş olanlar."""
         with self._lock:
             done = set(self._load()["done"])
-        found = []
-        for file in files:
-            try:
-                marks = read_marks(file)
-            except (RecordingError, OSError):
-                continue  # bozuk bir işaret dosyası incelemeyi engellemesin
-            for mark in marks:
-                if mark["id"] in done:
-                    continue
-                place = _mark_place(route, item, mark)
-                if place:
-                    found.append(
-                        {"id": mark["id"], "kind": mark["kind"], "value": None, "note": "", "pending": True}
-                        | {"start_m": round(place[0], 1), "end_m": round(place[1], 1)}
-                    )
-        return found
+        return [mark for mark in marks if mark["id"] not in done]
 
     def delete(self, label_id):
         with self._lock:
@@ -164,12 +149,30 @@ def read_marks(path):
     return found
 
 
-def _mark_place(route, item, mark):
+def marks_on_route(route, item, files):
+    """Telefonda konmuş işaretlerin bu rotadaki yerleri. Yavaştır; sonucu saklanmalıdır."""
+    located = route.locate(item)
+    found = []
+    for file in files:
+        try:
+            marks = read_marks(file)
+        except (RecordingError, OSError):
+            continue  # bozuk bir işaret dosyası incelemeyi engellemesin
+        for mark in marks:
+            place = _mark_place(route, item, located, mark)
+            if place:
+                found.append(
+                    {"id": mark["id"], "kind": mark["kind"], "value": None, "note": "", "pending": True}
+                    | {"start_m": round(place[0], 1), "end_m": round(place[1], 1)}
+                )
+    return found
+
+
+def _mark_place(route, item, located, mark):
     """İşaretin rotadaki (başlangıç, bitiş) metresi ya da None.
 
     İşaret bu kaydın sürüşünde konduysa rotanın aynı yerden ikinci geçişi saatle ayırt edilir.
     """
-    located = route.locate(item)
     known = np.isfinite(located)
     result = []
     for epoch, place in zip(mark["epochs"], mark["places"]):
