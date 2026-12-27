@@ -92,6 +92,24 @@ class Store:
             self._write(labels)
         return label["id"]
 
+    def all(self):
+        with self._lock:
+            return self._read()
+
+    def merge(self, ids):
+        """Aynı yere konmuş etiketlerden ortadakini bırakır, ötekileri siler; notlar birleşir."""
+        with self._lock:
+            labels = self._read()
+            group = [label for label in labels if label["id"] in ids]
+            if len(group) < 2 or len({label["kind"] for label in group}) > 1:
+                raise LabelError("these labels cannot be merged")
+            centre = np.mean([label["start"] for label in group], axis=0)
+            kept = min(group, key=lambda label: float(np.linalg.norm(np.array(label["start"]) - centre)))
+            notes = list(dict.fromkeys(label["note"] for label in group if label["note"]))
+            kept["note"] = "; ".join(notes)[:MAX_NOTE]
+            gone = {label["id"] for label in group} - {kept["id"]}
+            self._write([label for label in labels if label["id"] not in gone])
+
     def finish(self, mark_id, undo=False):
         """Telefondan gelen işareti onay bekleyenlerden çıkarır; undo ile geri koyar."""
         with self._lock:

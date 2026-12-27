@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .labels import LabelError, Store
+from .osm import Checker, OsmError
 from .recording import RecordingError
 from .review import Library
 
@@ -36,6 +37,7 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.library = Library(root)
         self.labels = Store(Path(root) / "labels.json")
+        self.osm = Checker(Path(root) / "osm.json", self.labels)
         self.hosts = {f"127.0.0.1:{self.server_port}", f"localhost:{self.server_port}"}
 
     @property
@@ -62,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         try:
             action(urlsplit(self.path))
-        except (RecordingError, LabelError) as error:
+        except (RecordingError, LabelError, OsmError) as error:
             self._send(400, {"error": str(error)})
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -74,6 +76,8 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         if url.path == "/api/recordings":
             return self._send(200, self.server.library.list())
+        if url.path == "/api/osm":
+            return self._send(200, self.server.osm.report())
         if url.path == "/api/review":
             names = list(dict.fromkeys(query.get("id", [])))[:MAX_PASSES]
             if not names:
@@ -98,6 +102,12 @@ class Handler(BaseHTTPRequestHandler):
             data = None
         if not isinstance(data, dict):
             return self._send(400, {"error": "bad request"})
+        if url.path == "/api/osm/check":
+            self.server.osm.check()
+            return self._send(200, self.server.osm.report())
+        if url.path == "/api/osm/merge":
+            self.server.labels.merge([str(item) for item in data.get("ids") or []])
+            return self._send(200, self.server.osm.report())
         name = str(data.get("recording", ""))
         route = self.server.library.route(name)
         label_id = None

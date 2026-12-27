@@ -22,7 +22,7 @@
     <button data-value="10">10 m</button><button data-value="25">25 m</button><button data-value="100">100 m</button>
   </div>
   <div class="segmented" id="mode" role="group" aria-label="Mode">
-    <button data-value="review">Review</button><button data-value="marks">Marks <span id="mark-count"></span></button><button data-value="rate">Rate</button>
+    <button data-value="review">Review</button><button data-value="marks">Marks <span id="mark-count"></span></button><button data-value="rate">Rate</button><button data-value="osm">OSM</button>
   </div>
   <button id="copy" class="primary">Copy for Claude</button>
 </header>
@@ -65,6 +65,10 @@
       <thead><tr><th>Metres</th><th>Score</th><th>Tilt</th><th>km/h</th></tr></thead><tbody></tbody>
     </table></div>
   </aside>
+  <section id="osm">
+    <div class="bar"><span id="osm-count"></span><button id="osm-check" class="quiet">Check OSM</button></div>
+    <div id="osm-list" class="list"></div>
+  </section>
 </main>
 
 <div id="chart-box">

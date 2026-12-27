@@ -151,6 +151,20 @@ tbody tr:hover, tbody tr.active { background: var(--hover); }
 [data-mode=marks] :is(aside, #copy) { display: none; }
 [data-mode=marks] main { grid-template-columns: minmax(0, 1fr); }
 [data-mode=marks] #toast { bottom: 88px; }
+#osm { display: none; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+#osm .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+.bump { padding: 10px 8px; border-bottom: 1px solid var(--line); border-radius: 7px; }
+.bump:hover, .bump.active { background: var(--hover); }
+.bump .top { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.bump .top em { margin-left: auto; font-style: normal; color: var(--ink-2); }
+.bump .top em.missing { padding: 1px 7px; border: 1px solid var(--pass-2); border-radius: 5px; color: var(--ink); }
+.bump small { display: block; margin: 4px 0 0 26px; color: var(--ink-2); overflow-wrap: anywhere; }
+.bump .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 26px; }
+.bump .actions > * { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.bump .actions > *:hover { background: var(--hover); }
+.pin.known { background: #fff; color: #191919; border-color: #8a8a8a; }
+[data-mode=osm] #osm { display: flex; }
+[data-mode=osm] :is(#chart-box, #legend, aside, #length, #copy, #compare, #passes) { display: none; }
 [data-mode=rate] #rate-box { display: flex; }
 [data-mode=rate] :is(#chart-box, #legend, aside, #length, #copy, #compare, #passes) { display: none; }
 [data-mode=rate] main { grid-template-columns: minmax(0, 1fr); }

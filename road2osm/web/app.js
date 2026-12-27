@@ -168,6 +168,7 @@ function drawRoad() {
   L.polyline(state.data.line, { color: "#fff", weight: 10, opacity: 0.95, interactive: false }).addTo(roadLayer);
   const total = state.data.length_m;
   const draw = (a, b, color) => L.polyline(stretch(a, b), { color, weight: 6, lineCap: "butt", interactive: false }).addTo(roadLayer);
+  if (state.mode === "osm") return draw(0, total, MISSING);
   if (state.mode === "rate") {
     draw(0, total, MISSING);
     for (let k = 0; k * RATE_M < total; k++) if (rating(k)) draw(k * RATE_M, Math.min((k + 1) * RATE_M, total), "#191919");
@@ -180,6 +181,7 @@ function drawRoad() {
 function drawPins() {
   pinLayer.clearLayers();
   if (state.mode === "rate") return;
+  if (state.mode === "osm") return drawOsm();
   for (const label of state.labels) {
     if (label.kind === "rating") continue;
     const box = element("div", null, { className: "pin" + (label.id === state.editing ? " active" : "") + (label.pending ? " pending" : "") });
@@ -227,13 +229,13 @@ map.on("click", (event) => {
     if (metre != null) goRate(Math.floor(metre / RATE_M));
   } else if (state.mode === "marks") {
     if (metre != null) moveMark(metre);
-  } else {
+  } else if (state.mode === "review") {
     select(metre == null ? null : [metre, metre]);
     if (metre != null) reveal(metre, metre);
   }
 });
 map.on("mousemove", (event) => {
-  if (state.data && state.mode !== "rate") hover(nearestMetre(event.latlng, 25));
+  if (state.data && ["review", "marks"].includes(state.mode)) hover(nearestMetre(event.latlng, 25));
 });
 map.on("mouseout", () => hover(null));
 
@@ -831,12 +833,99 @@ function setMode(mode) {
     goRate(first ?? 0);
   } else if (mode === "marks") {
     goMark(mark() ?? marks()[0]);
+  } else if (mode === "osm") {
+    select(null);
+    openOsm();
   } else {
     select(null);
     setView(0, state.data.length_m);
     fitMap();
   }
 }
+
+/* ---------- OSM karşılaştırması ---------- */
+
+let osm = null, osmActive = null;
+const editor = ([lat, lon]) => `https://www.openstreetmap.org/edit?editor=id#map=20/${lat.toFixed(6)}/${lon.toFixed(6)}`;
+const link = (text, href) => element("a", text, { href, target: "_blank", rel: "noopener" });
+
+function drawOsm() {
+  for (const group of osm?.groups ?? []) {
+    // Birden çok etiket varsa seçilince tek tek gösterilir; birleştirmeye bakarak karar verilsin.
+    if (group === osmActive && group.labels.length > 1) {
+      for (const label of group.labels) L.circleMarker(label.place, { radius: 7, color: "#191919", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(pinLayer);
+      continue;
+    }
+    const box = element("div", null, { className: "pin" + (group.status === "in osm" ? " known" : "") + (group === osmActive ? " active" : "") });
+    box.append(icon(KINDS.bump));
+    L.marker(group.place, { icon: L.divIcon({ html: box, className: "", iconSize: [24, 24] }), keyboard: false, zIndexOffset: group === osmActive ? 1000 : 0 })
+      .on("click", () => goOsm(group)).addTo(pinLayer);
+  }
+}
+
+function goOsm(group) {
+  osmActive = group;
+  renderOsm();
+  drawPins();
+  document.querySelector(".bump.active")?.scrollIntoView({ block: "nearest" });
+  map.flyTo(group.place, 18, { duration: 0.5 });
+}
+
+function renderOsm() {
+  if (state.mode !== "osm") return;
+  const groups = osm?.groups ?? [], missing = groups.filter((g) => g.status === "missing").length;
+  $("osm-count").textContent = !groups.length ? "No bumps" : osm.checked ? `${missing} missing of ${groups.length}` : `${groups.length} bumps`;
+  $("osm-check").disabled = !groups.length;
+  $("osm-list").replaceChildren(...groups.map((group) => {
+    const row = element("div", null, { className: "bump" + (group === osmActive ? " active" : "") }), top = element("button", null, { className: "top" });
+    top.append(icon(KINDS.bump), element("span", group.labels.length > 1 ? `Bump · ${group.labels.length} labels, ${group.spread_m} m apart` : "Bump"));
+    if (group.status !== "unknown") top.append(element("em", group.status === "missing" ? "Missing" : "In OSM", { className: group.status === "missing" ? "missing" : "" }));
+    top.onclick = () => goOsm(group);
+    row.append(top);
+    const notes = group.labels.map((label) => label.note).filter(Boolean);
+    if (notes.length) row.append(element("small", notes.join("; ")));
+    const actions = element("div", null, { className: "actions" });
+    if (group.labels.length > 1) {
+      const merge = element("button", "Merge");
+      merge.onclick = guard(async () => {
+        osm = await api("osm/merge", { ids: group.labels.map((label) => label.id) });
+        osmActive = null;
+        await reloadLabels();
+        renderOsm();
+        drawPins();
+      });
+      actions.append(merge);
+    }
+    if (group.osm) actions.append(link(`${group.osm.value} · ${group.osm.distance_m} m`, `https://www.openstreetmap.org/${group.osm.type}/${group.osm.id}`));
+    else if (group.status === "missing") actions.append(link("Open editor", editor(group.place)));
+    if (actions.childElementCount) row.append(actions);
+    return row;
+  }));
+}
+
+async function reloadLabels() {
+  receive(await api("labels?" + new URLSearchParams({ id: state.ids[0] })));
+  renderLabels();
+}
+
+const openOsm = guard(async () => {
+  osm = await api("osm");
+  osmActive = null;
+  renderOsm();
+  drawPins();
+  if (osm.groups.length) map.fitBounds(L.latLngBounds(osm.groups.map((g) => g.place)), { padding: [50, 50], maxZoom: 17, animate: false });
+});
+
+$("osm-check").onclick = guard(async () => {
+  $("osm-check").disabled = true;
+  try {
+    osm = await api("osm/check", {});
+    osmActive = null;
+    drawPins();
+  } finally {
+    renderOsm();
+  }
+});
 
 /* ---------- üst çubuk ---------- */
 
@@ -937,6 +1026,8 @@ document.addEventListener("keydown", (event) => {
     else if (event.key === "ArrowLeft") stepMark(-1);
     else if (event.key === "ArrowRight") stepMark(1);
     else return;
+  } else if (state.mode === "osm") {
+    return;
   } else {
     const [low, high] = state.view, step = (high - low) / 10;
     if (number >= 1 && number <= Object.keys(KINDS).length) setKind(Object.keys(KINDS)[number - 1]);

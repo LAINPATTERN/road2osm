@@ -120,6 +120,10 @@ Opens a page in the browser with the recordings in `data/`: a map, charts along 
 
 Labels are stored with their coordinates in `data/labels.json`, so they also appear on other recordings of the same road, in either direction. The page is only reachable from your own computer. Map images come from openstreetmap.org, which can therefore see which area you are looking at; recordings and labels are never sent.
 
+### Comparing with OpenStreetMap
+
+The **OSM** page lists the bumps you have labelled. *Check OSM* asks the public [Overpass](https://overpass-api.de) server which `traffic_calming` features exist in a rounded area of roughly 20 to 28 km per side, so it does not learn where your bumps or your route are. For each missing bump, a link opens the OSM editor at that place; you add it yourself, with your own account, after making sure it is really there. Nothing is written to OSM automatically, and guesses made by the program are never listed.
+
 ### Finding speed bumps
 
 ```
