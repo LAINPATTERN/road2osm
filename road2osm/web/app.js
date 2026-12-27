@@ -679,7 +679,8 @@ function moveMark(metre, from = null) {
   const now = mark();
   if (!now) return;
   let next = [metre, metre];
-  if (isRange()) {
+  // Kötü yol uzun olur: nokta olarak gelen işaret de tıklayınca ya da sürükleyince uzar.
+  if (isRange() || markKind === "rough road") {
     const [a, b] = state.selection;
     if (from != null) next = [from, metre];
     else next = Math.abs(metre - a) < Math.abs(metre - b) ? [metre, b] : [a, metre];
