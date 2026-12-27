@@ -97,14 +97,21 @@ class Store:
             return self._read()
 
     def merge(self, ids):
-        """Aynı yere konmuş etiketlerden ortadakini bırakır, ötekileri siler; notlar birleşir."""
+        """Aynı yere konmuş etiketleri, yerlerinin ortasında tek etiket yapar; notlar birleşir."""
         with self._lock:
             labels = self._read()
             group = [label for label in labels if label["id"] in ids]
             if len(group) < 2 or len({label["kind"] for label in group}) > 1:
                 raise LabelError("these labels cannot be merged")
-            centre = np.mean([label["start"] for label in group], axis=0)
-            kept = min(group, key=lambda label: float(np.linalg.norm(np.array(label["start"]) - centre)))
+            kept = group[0]
+            for end in ("start", "end"):
+                kept[end] = np.mean([label[end] for label in group], axis=0).tolist()
+            metres = np.mean([label["source_m"] for label in group], axis=0)
+            if len({label["source"] for label in group}) > 1:
+                # Metreler farklı rotalara ait; yer artık her rotada koordinattan bulunur.
+                kept["source"] = ""
+                metres = metres - metres[0]
+            kept["source_m"] = [round(float(metre), 1) for metre in metres]
             notes = list(dict.fromkeys(label["note"] for label in group if label["note"]))
             kept["note"] = "; ".join(notes)[:MAX_NOTE]
             gone = {label["id"] for label in group} - {kept["id"]}

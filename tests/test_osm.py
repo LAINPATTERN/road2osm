@@ -9,6 +9,7 @@ from urllib.parse import parse_qs
 from road2osm import osm
 from road2osm.labels import LabelError, Store
 from road2osm.route import Route
+from road2osm.synthetic import road_xy
 from tests.test_split import Base
 
 
@@ -83,6 +84,20 @@ class OsmTest(Base):
                 self.checker.check(self.url)
         self.assertEqual((self.root / "osm.json").read_text(), before)
 
+    def test_merging_marks_of_both_directions_lands_in_the_middle(self):
+        back = Route(self.make("car/2", length=1000, stop=None, path=lambda s: road_xy(1000 - s, 1000)))
+        first = self.add(300)
+        # Ters yönde 720. metre, bu yönde yaklaşık 280. metredir.
+        second = self.store.save(back, "car/2", {"kind": "bump", "start_m": 720, "end_m": 720})
+        places = [label["start"] for label in self.store.all()]
+        self.store.merge([first, second])
+        (label,) = self.store.all()
+        for a, b in zip(places, places[::-1]):
+            self.assertAlmostEqual(osm.distance(a, label["start"]), osm.distance(b, label["start"]), delta=0.1)
+        (here,), (there,) = self.store.on_route(self.route, "car/1"), self.store.on_route(back, "car/2")
+        self.assertAlmostEqual(here["start_m"], 290, delta=12)
+        self.assertAlmostEqual(there["start_m"], 710, delta=12)
+
     def test_close_labels_are_one_bump_and_can_be_merged(self):
         ids = [self.add(200, note="a"), self.add(212), self.add(225, note="b")]
         self.add(500)
@@ -91,6 +106,6 @@ class OsmTest(Base):
         self.assertAlmostEqual(groups[0]["spread_m"], 25, delta=2)
         self.store.merge(ids)
         left = self.store.on_route(self.route, "car/1")
-        self.assertEqual([(x["start_m"], x["note"]) for x in left], [(212, "a; b"), (500, "")])
+        self.assertEqual([(x["start_m"], x["note"]) for x in left], [(212.3, "a; b"), (500, "")])
         with self.assertRaises(LabelError):
             self.store.merge([left[0]["id"], self.add(214, kind="pothole")])
