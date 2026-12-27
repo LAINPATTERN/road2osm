@@ -59,7 +59,7 @@ python -m road2osm score data/example/car/pass1 data/example/car/pass2
 
 Both save a zip in `Download/road2osm` on the phone. Copy it anywhere under `data/`, for example `data/phone/`; the vehicle type is stored inside. In the review app, **Marks** goes through them one by one: click the chart to move a mark to the right place, then press Enter to accept it or Delete to drop it.
 
-The app has no internet permission, so it cannot send recordings anywhere by itself. To build it, install the Android SDK and run `./gradlew assembleDebug` in `android/`. It has not been tested on a drive yet.
+The app has no internet permission, so it cannot send recordings anywhere by itself. To build it, install the Android SDK and run `./gradlew assembleDebug` in `android/`. On a 9.8 km drive recorded with both apps on the same phone, its scores ranked the 100 m segments almost exactly like Sensor Logger's (rank correlation 0.99) and were 4% higher.
 
 ### Sensor Logger
 
@@ -126,7 +126,7 @@ Labels are stored with their coordinates in `data/labels.json`, so they also app
 python -m road2osm bumps data/car-loaded/pass1.zip data/car-loaded/pass2.zip
 ```
 
-Looks for short jolts that stand out from the road around them in every pass, and reports how many of your labelled bumps are among them compared with random guessing. This is an experiment: it cannot yet tell a speed bump from a pothole. The output contains no coordinates.
+Looks for short jolts that stand out from the road around them in every pass, and reports how many of your labelled bumps are among them compared with random guessing. This is an experiment: on the first road, with two passes, its 36 best spots included 13 of 18 labelled bumps (2.5 expected by chance). It was developed on that same road, so expect less elsewhere, and it cannot yet tell a speed bump from a pothole. The output contains no coordinates.
 
 ### How the score works
 
