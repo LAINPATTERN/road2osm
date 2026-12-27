@@ -42,6 +42,8 @@ def write_recording(
     handled_at=None,
     tilt=None,
     turn=None,
+    slow=None,
+    brake=None,
 ):
     """Sensor Logger biçiminde Location, Accelerometer, Gravity ve Gyroscope dosyalarını yazar.
 
@@ -50,6 +52,8 @@ def write_recording(
     roughness: s metredeki pürüzü (30 km/sa hızda dikey RMS ivme) veren işlev.
     handled_at: telefonun elle çevrildiği an (saniye) ya da None.
     tilt: s metrede arabanın burnunun açısını (derece) veren işlev.
+    slow: (başlangıç, bitiş, km/sa) yavaş geçilen yer ya da None; stop ile birlikte kullanılmaz.
+    brake: durağa yaklaşırken ve kalkarken ivme (m/s²); None ise araba bir anda durur.
     turn: s metrede arabanın yönünü (derece) veren işlev; yalnızca jiroskobu etkiler.
     Sarsıntı, puanın varsaydığı gibi hızla artan gürültüdür; gerçek bir süspansiyon benzetimi değildir.
     """
@@ -62,18 +66,31 @@ def write_recording(
         times = [0.0, where / speed, where / speed + wait, length / speed + wait]
         places = [0.0, where, where, length]
 
+        if brake:
+            t = np.linspace(0, speed / brake, 60)  # duruştan tam hıza
+            ramp = brake * t**2 / 2
+            begin = (where - ramp[-1]) / speed
+            leave = begin + 2 * t[-1] + wait
+            times = [0.0, *(begin + t), *(begin + t[-1] + wait + t), leave + (length - where - ramp[-1]) / speed]
+            places = [0.0, *(where - ramp[::-1]), *(where + ramp), length]
+    if slow:
+        first, last, crawl = slow
+        places = [0.0, first, last, length]
+        times = np.cumsum([0.0, first / speed, (last - first) / (crawl / 3.6), (length - last) / speed]).tolist()
+
     gps_t = np.arange(0, times[-1], 1.0)
     xy = path(np.interp(gps_t, times, places)) + rng.normal(0, noise_m, (len(gps_t), 2))
     lat = LAT0 + np.degrees(xy[:, 1] / EARTH_RADIUS_M)
     lon = LON0 + np.degrees(xy[:, 0] / (EARTH_RADIUS_M * np.cos(np.radians(LAT0))))
     acc_t = np.arange(0, times[-1], 1 / acc_hz)
     at = np.interp(acc_t, times, places)
-    moving = np.gradient(at, acc_t) > 0.1
+    pace = np.gradient(at, acc_t) * 3.6
+    moving = pace > 0.4
     level = roughness(at) if roughness else np.full(len(at), 0.5)
     noise = rng.normal(size=(len(acc_t), 3))
     # x, y: fren ve viraj (yatay); z: yolun sarsıntısı (dikey)
     car = noise * [1.0, 1.0, 0.0]
-    car[:, 2] = noise[:, 2] * level * (speed_kmh / 30) ** SPEED_EXPONENT * moving
+    car[:, 2] = noise[:, 2] * level * (np.maximum(pace, 0) / 30) ** SPEED_EXPONENT * moving
     # Telefon rastgele bir yönde durur.
     phone, _ = np.linalg.qr(rng.normal(size=(3, 3)))
     acc = car @ phone

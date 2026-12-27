@@ -41,6 +41,24 @@ class BumpTest(Base):
             self.assertAlmostEqual(metre, expected, delta=25)
         self.assertGreater(finder.best(3)[-1].contrast, 1.5 * finder.best(4)[-1].contrast)
 
+    def test_slowly_crossed_bump_is_found(self):
+        def weak(s):
+            return np.where(np.abs(s - 1500) < 1.5, 3.0, 0.5)
+
+        recordings = [
+            self.make(f"car/{i}", stop=None, seed=i, slow=(1470, 1530, 8), roughness=weak) for i in (1, 2)
+        ]
+        best = bumps.Finder(Route(recordings[0]), recordings).best(1)[0]
+        self.assertAlmostEqual(best.metre, 1500, delta=20)
+        self.assertLess(best.speed_kmh, 14)
+
+    def test_waiting_is_not_a_bump(self):
+        flat = [self.make(f"car/{i}", stop=(1000.0, 40.0), brake=2.0, seed=i, roughness=road) for i in (1, 2)]
+        finder = bumps.Finder(Route(flat[0]), flat)
+        # Frende hız birkaç saniyelik ortalama olduğundan biraz yanlış; sinyal yine de kasisten zayıf kalmalı.
+        stop = np.nanmax(finder.contrast[940:1061])
+        self.assertLess(stop, 0.5 * finder.best(3)[-1].contrast)
+
     def test_other_direction_is_refused(self):
         first = self.passes()[0]
         back = self.make("car/3", stop=None, path=lambda s: road_xy(3000 - s, 3000))

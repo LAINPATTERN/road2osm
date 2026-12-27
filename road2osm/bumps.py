@@ -5,6 +5,8 @@
 
 Mutlak sarsıntıya değil, çevresinden belirgin ayrılan ve bütün geçişlerde tekrarlanan
 kısa darbelere bakar. Bozuk yolda her yer sarsılır; kasis ise çevresinden ayrılır.
+Kasisten yavaş geçilince darbe küçülür; bu yüzden darbeler önce, puanda kullanılan
+kuralla, aynı hızda geçilmiş gibi düzeltilir.
 """
 
 from dataclasses import dataclass
@@ -17,6 +19,7 @@ from .review import peaks
 
 ALIGN_M = 10  # geçişler arasında GPS farkı için pay
 NEAR_M, FAR_M = 15, 60  # çevre: darbeden bu uzaklıklar arasındaki yol
+SLOWEST_KMH = 5.0  # daha yavaşta düzeltme motor titreşimini büyütür
 SPACING_M = 20  # iki aday arasındaki en az mesafe
 MATCH_M = 20  # aday ile etiket bu kadar yakınsa aynı yer sayılır
 POINTS = ("bump", "pothole", "surface change", "unsure")
@@ -25,9 +28,9 @@ POINTS = ("bump", "pothole", "surface change", "unsure")
 @dataclass
 class Spot:
     metre: float
-    contrast: float  # geçişlerin geometrik ortalaması
+    contrast: float  # çevresine göre, hıza göre düzeltilmiş; geçişlerin geometrik ortalaması
     each: list  # her geçişin kontrastı
-    peak: float  # m/s², geçişlerin geometrik ortalaması
+    peak: float  # m/s², düzeltilmemiş; geçişlerin geometrik ortalaması
     speed_kmh: float
     slowing: float  # oradaki hız / çevredeki en yüksek hız
     tilt_deg: float
@@ -42,11 +45,11 @@ class Finder:
             shake = peaks(route, item)
             if np.isfinite(shake).mean() < 0.5:
                 raise RecordingError(f"{item.name}: covers less than half of the route in this direction")
-            wide = _widest(shake, ALIGN_M)
-            self._peaks.append(wide)
-            self._contrasts.append(wide / _surroundings(shake))
             at, speed = roughness.speeds(route, item)
             self._speeds.append(_per_metre(at, speed, size))
+            self._peaks.append(_widest(shake, ALIGN_M))
+            even = shake * (roughness.REFERENCE_KMH / _filled(self._speeds[-1])) ** roughness.SPEED_EXPONENT
+            self._contrasts.append(_widest(even, ALIGN_M) / _surroundings(even))
             lean = np.full(size, np.nan)
             if item.gyro is not None:
                 usable = (speed >= roughness.MIN_SPEED_KMH) & ~roughness.handled(item)
@@ -124,6 +127,12 @@ def by_chance(places, count, length, tries=300):
 
 def _quiet(function, values):
     return float(function(values)) if np.isfinite(values).any() else float("nan")
+
+
+def _filled(speed):
+    """Ölçüm düşmeyen metreleri komşularından doldurur ve çok yavaşı sınırlar."""
+    known = np.flatnonzero(np.isfinite(speed))
+    return np.maximum(np.interp(np.arange(len(speed)), known, speed[known]), SLOWEST_KMH)
 
 
 def _windows(values, before, after):
