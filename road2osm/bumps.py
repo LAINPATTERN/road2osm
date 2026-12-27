@@ -15,12 +15,15 @@ import numpy as np
 
 from . import roughness
 from .recording import RecordingError
-from .review import peaks
+from .roughness import peaks
+from .route import SAME_ROAD
 
 ALIGN_M = 10  # geçişler arasında GPS farkı için pay
 NEAR_M, FAR_M = 15, 60  # çevre: darbeden bu uzaklıklar arasındaki yol
 SLOWEST_KMH = 5.0  # daha yavaşta düzeltme motor titreşimini büyütür
 SPACING_M = 20  # iki aday arasındaki en az mesafe
+ABSENT_M = 250  # iki yanında bu kadar ölçüm yoksa araba oradan hiç geçmemiştir
+ROAD_PER_SPOT_M = 250  # listede bu kadar yola bir aday düşer
 MATCH_M = 20  # aday ile etiket bu kadar yakınsa aynı yer sayılır
 POINTS = ("bump", "pothole", "surface change", "unsure")
 
@@ -43,7 +46,7 @@ class Finder:
         self._peaks, self._contrasts, self._speeds, self._tilts = [], [], [], []
         for item in recordings:
             shake = peaks(route, item)
-            if np.isfinite(shake).mean() < 0.5:
+            if route.share(item) < SAME_ROAD:
                 raise RecordingError(f"{item.name}: covers less than half of the route in this direction")
             at, speed = roughness.speeds(route, item)
             self._speeds.append(_per_metre(at, speed, size))
@@ -56,9 +59,13 @@ class Finder:
                 grid, value = roughness.tilt(item, at, usable)
                 lean = _per_metre(grid, value, size)
             self._tilts.append(lean)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            # Bir geçişte ölçülmeyen yer aday olmaz.
-            self.contrast = np.exp(np.mean(np.log(self._contrasts), axis=0))
+        # Bir geçişte ölçülmeyen yer aday olmaz. Yolun o geçişte hiç gidilmeyen kısmı ise
+        # öteki geçişlerle değerlendirilir; yoksa kısa bir geçiş uzun rotayı kısaltırdı.
+        contrasts = np.array(self._contrasts)
+        absent = np.array([~np.isfinite(_widest(shake, ABSENT_M)) for shake in self._peaks])
+        used = np.maximum((~absent).sum(axis=0), 1)
+        logs = np.log(np.where(absent, 1.0, contrasts))
+        self.contrast = np.where(absent.all(axis=0), np.nan, np.exp(logs.sum(axis=0) / used))
 
     def spot(self, metre):
         """Verilen yerdeki ölçümler."""
@@ -70,10 +77,10 @@ class Finder:
             metre=float(metre),
             contrast=float(self.contrast[k]),
             each=[float(c[k]) for c in self._contrasts],
-            peak=float(np.exp(np.mean(np.log([p[k] for p in self._peaks])))),
-            speed_kmh=float(np.mean(speeds)),
-            slowing=float(np.mean(np.divide(speeds, tops))),
-            tilt_deg=float(np.mean([_quiet(np.nanmax, t[here]) for t in self._tilts])),
+            peak=float(np.exp(_quiet(np.nanmean, np.log([p[k] for p in self._peaks])))),
+            speed_kmh=_quiet(np.nanmean, speeds),
+            slowing=_quiet(np.nanmean, np.divide(speeds, tops)),
+            tilt_deg=_quiet(np.nanmean, [_quiet(np.nanmax, t[here]) for t in self._tilts]),
         )
 
     def best(self, count):
@@ -90,6 +97,41 @@ class Finder:
             found.append(self.spot(middle + 0.5))
             left[max(0, middle - SPACING_M) : middle + SPACING_M + 1] = -np.inf
         return found
+
+
+def report(finder, labels):
+    """Uygulamadaki sayfa için: adaylar, yakınlarındaki etiketler ve kaç kasisin bulunduğu."""
+    length = finder.route.length
+    spots = finder.best(max(5, round(length / ROAD_PER_SPOT_M)))
+    known = merge(points(labels)["bump"])
+    return {
+        "bumps": len(known),
+        "found": found(known, spots),
+        "by_chance": round(by_chance(known, len(spots), length), 1),
+        "spots": [describe(spot) | {"label": nearest(labels, spot.metre)} for spot in spots],
+        "missed": [describe(finder.spot(m)) for m in known if all(abs(s.metre - m) > MATCH_M for s in spots)],
+    }
+
+
+def describe(spot):
+    values = {key: _number(value) for key, value in vars(spot).items() if key != "each"}
+    return values | {"each": [_number(value) for value in spot.each]}
+
+
+def points(labels):
+    """Nokta sayılan etiketlerin türüne göre metreleri."""
+    return {kind: [(x["start_m"] + x["end_m"]) / 2 for x in labels if x["kind"] == kind] for kind in POINTS}
+
+
+def nearest(labels, metre):
+    """Yakındaki etiketin türü; yoksa None."""
+    near = [(abs(m - metre), kind) for kind, metres in points(labels).items() for m in metres]
+    distance, kind = min(near, default=(np.inf, None))
+    return kind if distance <= MATCH_M else None
+
+
+def _number(value):
+    return round(value, 2) if np.isfinite(value) else None
 
 
 def merge(metres):

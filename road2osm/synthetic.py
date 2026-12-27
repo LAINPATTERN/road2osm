@@ -16,6 +16,7 @@ from .roughness import SPEED_EXPONENT
 from .route import EARTH_RADIUS_M
 
 LAT0, LON0 = 40.0, -40.0
+START_NS = 1_700_000_000_000_000_000
 
 
 def road_xy(s, length):
@@ -108,18 +109,19 @@ def write_recording(
 
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    start_ns = START_NS + seed * 86_400 * 10**9  # her kayıt başka bir günde
     _write(
         folder / "Location.csv",
+        start_ns,
         ("horizontalAccuracy", "longitude", "latitude"),
         gps_t,
         np.column_stack([np.full(len(gps_t), 5.0), lon, lat]),
     )
     for name, values in (("Accelerometer", acc), ("Gravity", gravity), ("Gyroscope", gyro)):
-        _write(folder / f"{name}.csv", ("z", "y", "x"), acc_t, values[:, ::-1])
+        _write(folder / f"{name}.csv", start_ns, ("z", "y", "x"), acc_t, values[:, ::-1])
 
 
-def _write(file, columns, t, values):
-    start_ns = 1_700_000_000_000_000_000
+def _write(file, start_ns, columns, t, values):
     with open(file, "w", newline="", encoding="utf-8") as out:
         writer = csv.writer(out)
         writer.writerow(("time", "seconds_elapsed", *columns))

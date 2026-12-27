@@ -12,6 +12,10 @@
 <header>
   <h1>road2osm</h1>
   <select id="recording" aria-label="Recording"></select>
+  <details id="naming" class="menu">
+    <summary aria-label="Name this road" title="Name this road"><span id="road-label"></span></summary>
+    <div class="popover"><input id="road-name" maxlength="60" placeholder="Road name" aria-label="Road name"></div>
+  </details>
   <details id="compare" class="menu">
     <summary>Compare</summary>
     <div id="compare-list" class="popover"></div>
@@ -22,7 +26,7 @@
     <button data-value="10">10 m</button><button data-value="25">25 m</button><button data-value="100">100 m</button>
   </div>
   <div class="segmented" id="mode" role="group" aria-label="Mode">
-    <button data-value="review">Review</button><button data-value="marks">Marks <span id="mark-count"></span></button><button data-value="rate">Rate</button><button data-value="osm">OSM</button>
+    <button data-value="review">Review</button><button data-value="marks">Marks <span id="mark-count"></span></button><button data-value="rate">Rate</button><button data-value="bumps">Bumps</button><button data-value="osm">OSM</button>
   </div>
   <button id="copy" class="primary">Copy for Claude</button>
 </header>
@@ -65,6 +69,10 @@
       <thead><tr><th>Metres</th><th>Score</th><th>Tilt</th><th>km/h</th></tr></thead><tbody></tbody>
     </table></div>
   </aside>
+  <section id="bumps">
+    <div class="bar"><div><strong id="bump-count"></strong><span id="bump-found"></span><span id="bump-passes"></span></div></div>
+    <div id="bump-list" class="list"></div>
+  </section>
   <section id="osm">
     <div class="bar"><span id="osm-count"></span><button id="osm-check" class="quiet">Check OSM</button></div>
     <div id="osm-list" class="list"></div>

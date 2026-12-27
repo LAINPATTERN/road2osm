@@ -21,6 +21,7 @@ ROUTE_SPACING_M = 20.0  # referans çizgide noktalar arası en az mesafe
 MAX_OFFSET_M = 30.0  # rotadan bundan uzak noktalar rota dışı sayılır
 MAX_SPEED_MS = 40.0  # iki nokta arasında aranacak en uzun ilerleme için
 BACKTRACK_M = 20.0  # GPS oynaması için geriye doğru arama payı
+SAME_ROAD = 0.5  # rotanın en az bu kadarı aynı yönde geçildiyse kayıt o yolun geçişi sayılır
 MAX_GAP_S = 5.0  # GPS bundan uzun kesilirse aradaki konum tahmin edilmez
 EARTH_RADIUS_M = 6_371_000.0
 
@@ -97,6 +98,47 @@ class Route:
         Arama son bulunan yerin çevresiyle sınırlıdır. Böylece rota kendini kestiğinde
         ya da başladığı yere döndüğünde yanlış kola atlanmaz.
         """
+        located = self._follow(recording)
+        if self._covered(recording, located) < SAME_ROAD:
+            # Kayıt rotaya önce ters yönde değmiş olabilir: gidiş ve dönüş tek kayıttaysa
+            # dönüş rotasının sonundan başlar. İlk yeri yöne bakarak yeniden ara.
+            directed = self._follow(recording, self._headings(recording))
+            if self._covered(recording, directed) > self._covered(recording, located):
+                return directed
+        return located
+
+    def share(self, recording):
+        """Rotanın ne kadarının bu kayıtta aynı yönde geçildiği, 0-1."""
+        good = recording.accuracy <= MAX_ACCURACY_M
+        if not good.any():
+            return 0.0
+        # Uzaktaki yolları çabucak ele; asıl hesap noktaları tek tek gezer.
+        track = self._to_xy(recording.lat[good], recording.lon[good])
+        near = [np.min(np.hypot(*(track - point).T)) <= 2 * MAX_OFFSET_M for point in self.points]
+        if np.mean(near) < 0.1:
+            return 0.0
+        return self._covered(recording, self.locate(recording))
+
+    def _covered(self, recording, located):
+        known = np.isfinite(located)
+        steady = np.diff(recording.gps_t[known]) <= MAX_GAP_S
+        return min(float(np.diff(located[known])[steady].sum()) / self.length, 1.0)
+
+    def _headings(self, recording):
+        """Her GPS noktasında gidilen yön (birim vektör); 20 metre sonraki iyi noktaya göre."""
+        points = self._to_xy(recording.lat, recording.lon)
+        good = np.flatnonzero(recording.accuracy <= MAX_ACCURACY_M)
+        result = np.full(points.shape, np.nan)
+        for n, i in enumerate(good):
+            for j in good[n + 1 :]:
+                step = points[j] - points[i]
+                size = np.linalg.norm(step)
+                if size >= ROUTE_SPACING_M:
+                    result[i] = step / size
+                    break
+        return result
+
+    def _follow(self, recording, headings=None):
         points = self._to_xy(recording.lat, recording.lon)
         result = np.full(len(points), np.nan)
         last = last_t = None
@@ -108,6 +150,8 @@ class Route:
             offset = np.linalg.norm(relative - along[:, None] * self._directions, axis=1)
             position = self._starts + along
             allowed = offset <= MAX_OFFSET_M
+            if last is None and headings is not None:
+                allowed &= self._directions @ headings[i] > 0.5
             if last is not None:
                 reach = MAX_SPEED_MS * (recording.gps_t[i] - last_t) + BACKTRACK_M
                 allowed &= (position >= last - BACKTRACK_M) & (position <= last + reach)

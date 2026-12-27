@@ -118,9 +118,10 @@ Opens a page in the browser with the recordings in `data/`: a map, charts along 
   | 5 | You crawl; a low car could be damaged |
 
   Rate the surface only, not traffic, curves, slopes or a single speed bump. To remove a wrong rating, go to its segment with the arrows and press **Delete**.
+- Recordings are grouped by road and direction, found from their GPS lines. The pencil gives the road a name; new passes of the same road take it over. **Compare** lists the recordings that share most of the route first.
 - **Copy for Claude** copies the values and labels of the selection, or of the visible part, without coordinates.
 
-Labels are stored with their coordinates in `data/labels.json`, so they also appear on other recordings of the same road, in either direction. The page is only reachable from your own computer. Map images come from openstreetmap.org, which can therefore see which area you are looking at; recordings and labels are never sent.
+Labels are stored with their coordinates in `data/labels.json`, so they also appear on other recordings of the same road, in either direction. Road names are kept in `data/roads.json`. The page is only reachable from your own computer. Map images come from openstreetmap.org, which can therefore see which area you are looking at; recordings and labels are never sent.
 
 ### Comparing with OpenStreetMap
 
@@ -128,11 +129,15 @@ The **OSM** page lists the bumps you have labelled. *Check OSM* asks the public 
 
 ### Finding speed bumps
 
+The **Bumps** page of the review app lists the places that look like a bump on the chosen road, strongest first. **Label** opens such a place in Review, where you decide what it is. To see how well the search works on a new road, label the bumps you know before you open this page. The same report in the terminal:
+
 ```
-python -m road2osm bumps data/car-loaded/pass1.zip data/car-loaded/pass2.zip
+python -m road2osm bumps data/phone/2026-01-01_10-00-00_car.zip
 ```
 
-Looks for short jolts that stand out from the road around them in every pass, and reports how many of your labelled bumps are among them compared with random guessing. This is an experiment: on the first road, with two passes, its 36 best spots included 13 of 18 labelled bumps (2.5 expected by chance). It was developed on that same road, so expect less elsewhere, and it cannot yet tell a speed bump from a pothole. The output contains no coordinates.
+It uses every pass of the same road in `data/`, in the same direction and with the same vehicle type; a pass counts if it covers at least half of the route. If two apps recorded the same drive, only one of them is used. Give several recordings to choose the passes yourself.
+
+It looks for short jolts that stand out from the road around them in every pass, and reports how many of your labelled bumps are among them compared with random guessing. This is an experiment: on the first road, with two passes, its 36 best spots included 13 of 18 labelled bumps (2.5 expected by chance). It was developed on that same road, so expect less elsewhere, and it cannot yet tell a speed bump from a pothole. The output contains no coordinates.
 
 ### How the score works
 

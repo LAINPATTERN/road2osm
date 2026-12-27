@@ -84,6 +84,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise RecordingError("no recording chosen")
             length = LENGTHS.get(query.get("length", [""])[0], 25.0)
             return self._send(200, self.server.library.review(names, length))
+        if url.path == "/api/bumps":
+            name = query.get("id", [""])[0]
+            labels = self.server.labels.on_route(self.server.library.route(name), name)
+            return self._send(200, self.server.library.bumps(name, labels))
         if url.path == "/api/labels":
             name = query.get("id", [""])[0]
             return self._send(200, self._labels(self.server.library.route(name), name))
@@ -109,6 +113,9 @@ class Handler(BaseHTTPRequestHandler):
             self.server.labels.merge([str(item) for item in data.get("ids") or []])
             return self._send(200, self.server.osm.report())
         name = str(data.get("recording", ""))
+        if url.path == "/api/roads":
+            self.server.library.rename(name, str(data.get("name") or ""))
+            return self._send(200, self.server.library.list())
         route = self.server.library.route(name)
         label_id = None
         mark = data.get("mark")  # telefondan gelen işaret onaylanıyor ya da siliniyor

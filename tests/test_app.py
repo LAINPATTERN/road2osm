@@ -130,7 +130,7 @@ class PhoneTest(Base):
         self.assertAlmostEqual(load(self.root / "phone/a").epoch, 1_700_000_000, delta=0.01)
         write_marks(self.root / "phone/a", self.root / "phone/b_marks", 0, [])
         library = Library(self.root)
-        self.assertEqual(library.list(), [{"id": "phone/a", "vehicle": "car-loaded"}])
+        self.assertEqual(library.list(), [{"id": "phone/a", "vehicle": "car-loaded", "road": 1, "name": None}])
         self.assertEqual(library.mark_files(), [self.root / "phone/b_marks"])
 
 
@@ -157,7 +157,7 @@ class ServerTest(Base):
 
     def test_review_and_labels(self):
         recordings = json.loads(self.ask("api/recordings")[1])
-        self.assertEqual([r["id"] for r in recordings], ["car-loaded/pass1", "car/pass1"])
+        self.assertEqual([r["id"] for r in recordings], ["car/pass1", "car-loaded/pass1"])
         query = urllib.parse.urlencode({"id": ["car/pass1", "car-loaded/pass1"], "length": 25}, doseq=True)
         status, body = self.ask(f"api/review?{query}")
         self.assertEqual(status, 200)
@@ -179,6 +179,23 @@ class ServerTest(Base):
         self.assertEqual(len(json.loads(self.ask("api/labels?id=car-loaded/pass1")[1])), 1)
         self.ask("api/labels/delete", {"recording": "car/pass1", "id": saved["id"]})
         self.assertEqual(json.loads(self.ask("api/labels?id=car/pass1")[1]), [])
+
+    def test_roads_and_bumps(self):
+        status, body = self.ask("api/roads", {"recording": "car/pass1", "name": "  Taş   yolu "})
+        self.assertEqual(status, 200)
+        self.assertEqual([(r["road"], r["name"]) for r in json.loads(body)], [(1, "Taş yolu")] * 2)
+        self.assertEqual(self.ask("api/roads", {"recording": "../secret", "name": "x"})[0], 400)
+        review = json.loads(self.ask("api/review?id=car/pass1")[1])
+        self.assertEqual([o["id"] for o in review["others"]], ["car-loaded/pass1"])
+        self.assertGreater(review["others"][0]["share"], 0.9)
+
+        self.ask("api/labels", {"recording": "car/pass1", "kind": "bump", "start_m": 200, "end_m": 200})
+        status, body = self.ask("api/bumps?id=car/pass1")
+        self.assertEqual(status, 200)
+        found = json.loads(body)
+        self.assertEqual(found["passes"], ["car/pass1"])  # yüklü araba ayrı hesaplanır
+        self.assertEqual((found["bumps"], len(found["spots"])), (1, 5))
+        self.assertEqual(self.ask("api/bumps?id=../secret")[0], 400)
 
     def test_only_this_page_can_ask(self):
         self.assertEqual(self.ask("")[0], 200)

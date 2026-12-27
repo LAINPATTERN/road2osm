@@ -27,22 +27,28 @@ class RecordingError(Exception):
 
 
 @dataclass
-class Recording:
+class Track:
+    """Kaydın yalnızca GPS'i; yolları karşılaştırmaya yeter ve çok daha çabuk okunur."""
+
     name: str
-    vehicle: str
     # GPS noktaları; süreler kaydın başından itibaren saniye
     gps_t: np.ndarray
     lat: np.ndarray
     lon: np.ndarray
     accuracy: np.ndarray  # yatay doğruluk, metre
+    # Kaydın başladığı an (1970'ten beri saniye); bilinmiyorsa NaN
+    epoch: float
+
+
+@dataclass
+class Recording(Track):
+    vehicle: str
     # İvme (yerçekimi hariç), m/s²; sütunlar x, y, z
     acc_t: np.ndarray
     acc: np.ndarray
     # Yerçekimi (m/s²) ve dönme hızı (rad/s), acc_t anlarında; sensör kapalıysa None
     gravity: np.ndarray | None = None
     gyro: np.ndarray | None = None
-    # Kaydın başladığı an (1970'ten beri saniye); telefonun işaretlerini eşlemek için
-    epoch: float = float("nan")
 
 
 def load(path):
@@ -54,19 +60,27 @@ def load(path):
         raise RecordingError(
             f"{path}: the recording must be in a folder named one of: {', '.join(VEHICLES)}"
         )
-    gps = read(path, "Location.csv", ("latitude", "longitude", "horizontalAccuracy"))
+    track = load_track(path)
     acc = read(path, "Accelerometer.csv", ("x", "y", "z"))
     return Recording(
-        name=path.stem if path.is_file() else path.name,
+        **vars(track),
         vehicle=vehicle,
-        gps_t=gps[:, 0],
-        lat=gps[:, 1],
-        lon=gps[:, 2],
-        accuracy=gps[:, 3],
         acc_t=acc[:, 0],
         acc=acc[:, 1:],
         gravity=_optional(path, "Gravity.csv", acc[:, 0]),
         gyro=_optional(path, "Gyroscope.csv", acc[:, 0]),
+    )
+
+
+def load_track(path):
+    path = Path(path)
+    gps = read(path, "Location.csv", ("latitude", "longitude", "horizontalAccuracy"))
+    return Track(
+        name=path.stem if path.is_file() else path.name,
+        gps_t=gps[:, 0],
+        lat=gps[:, 1],
+        lon=gps[:, 2],
+        accuracy=gps[:, 3],
         epoch=start_epoch(path, "Location.csv"),
     )
 

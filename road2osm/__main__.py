@@ -9,10 +9,12 @@ import itertools
 import math
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from . import bumps, recording, roughness, server, synthetic
 from .labels import Store
+from .review import Library
 from .route import SEGMENT_M, Route
 
 
@@ -31,7 +33,8 @@ def main(argv=None):
             "--length", type=float, default=SEGMENT_M, metavar="M", help="segment length in metres (default: 100)"
         )
     finder = commands.add_parser("bumps", help="look for speed bumps and compare them with your labels")
-    finder.add_argument("recordings", nargs="+", help="recordings in data/ of the same road and direction")
+    finder.add_argument("recordings", nargs="+", metavar="recording", help="a recording in data/; other passes of the same road, direction and"
+        " vehicle are found by themselves. Give several to choose the passes yourself")
     commands.add_parser("app", help="review recordings and label places in the browser")
     where = commands.add_parser("where", help="print map links for places along the route")
     where.add_argument("recording", help="Sensor Logger zip or folder")
@@ -72,16 +75,22 @@ def _example():
 def _bumps(paths):
     recordings = [recording.load(path) for path in paths]
     route = Route(recordings[0])
-    finder = bumps.Finder(route, recordings)
     try:
         source = Path(paths[0]).resolve().relative_to(Path("data").resolve()).as_posix()
     except ValueError:
         raise recording.RecordingError(f"{paths[0]}: the recording must be inside data") from None
+    if len(paths) == 1:
+        library = Library("data")
+        recordings += [library.load(name) for name in library.passes(source)[1:]]
+    finder = bumps.Finder(route, recordings)
     labels = Store(Path("data") / "labels.json").on_route(route, source)
-    points = {kind: [(x["start_m"] + x["end_m"]) / 2 for x in labels if x["kind"] == kind] for kind in bumps.POINTS}
+    points = bumps.points(labels)
     known = bumps.merge(points["bump"])
     others = [m for kind in ("bump", "pothole", "surface change") for m in points[kind]]
     print(f"Route: {route.length:.0f} m, {len(recordings)} passes, {len(known)} labelled bumps")
+    for number, item in enumerate(recordings, 1):
+        when = "unknown time" if math.isnan(item.epoch) else f"{datetime.fromtimestamp(item.epoch):%Y-%m-%d %H:%M}"
+        print(f"Pass {number} ({item.vehicle}): {when}, {route.share(item) * 100:.0f}% of the route")
     if known:
         for count in (len(known), 2 * len(known), 3 * len(known)):
             spots = finder.best(count)
@@ -102,8 +111,7 @@ def _bumps(paths):
     head = "  metre  contrast   each pass   peak  km/h  slowing   tilt  "
     print("\nBest spots\n" + head + "label within 20 m")
     for spot in finder.best(max(30, 2 * len(known))):
-        near = sorted((abs(m - spot.metre), kind) for kind in points for m in points[kind])
-        show(spot, near[0][1] if near and near[0][0] <= bumps.MATCH_M else "-")
+        show(spot, bumps.nearest(labels, spot.metre) or "-")
     print("\nYour labels\n" + head + "label")
     for metre, kind in sorted((m, kind) for kind in points for m in points[kind]):
         show(finder.spot(metre), kind)

@@ -12,6 +12,7 @@ ISO 8608 yol modelinin verdiği karekök (0,5) hızlı geçişe yüksek puan ver
 Tek araçla ölçüldü; başka araç ve bisiklet için yeniden bakılmalıdır.
 """
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -191,3 +192,13 @@ def _window_mean(t, values, seconds):
     width = max(1, round(seconds / step))
     kernel = np.ones(width) / width
     return np.column_stack([np.convolve(column, kernel, mode="same") for column in values.T])
+
+
+def peaks(route, item):
+    """Rotanın her metresindeki en büyük dikey ivme (m/s²); ölçülmeyen metre NaN."""
+    at = route.positions(item)
+    known = np.isfinite(at) & ~handled(item)
+    shake = np.abs(band_pass(item.acc_t, vertical(item)))
+    result = np.full(math.ceil(route.length), np.nan)
+    np.fmax.at(result, at[known].astype(int), shake[known])
+    return result

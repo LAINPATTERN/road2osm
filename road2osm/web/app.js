@@ -182,6 +182,7 @@ function drawPins() {
   pinLayer.clearLayers();
   if (state.mode === "rate") return;
   if (state.mode === "osm") return drawOsm();
+  if (state.mode === "bumps") return drawSpots();
   for (const label of state.labels) {
     if (label.kind === "rating") continue;
     const box = element("div", null, { className: "pin" + (label.id === state.editing ? " active" : "") + (label.pending ? " pending" : "") });
@@ -235,7 +236,7 @@ map.on("click", (event) => {
   }
 });
 map.on("mousemove", (event) => {
-  if (state.data && ["review", "marks"].includes(state.mode)) hover(nearestMetre(event.latlng, 25));
+  if (state.data && ["review", "marks", "bumps"].includes(state.mode)) hover(nearestMetre(event.latlng, 25));
 });
 map.on("mouseout", () => hover(null));
 
@@ -449,7 +450,7 @@ const inside = (x) => clamp(metreAt(x), 0, state.data.length_m);
 canvas.addEventListener("pointerdown", (event) => {
   if (!state.data || event.button) return;
   const [x, y] = local(event);
-  if (y < 24) {
+  if (y < 24 && state.mode !== "bumps") {
     const near = state.labels.filter((l) => l.kind !== "rating" && l.end_m >= state.view[0] && l.start_m <= state.view[1])
       .map((l) => [Math.abs(labelX(l) - x), l]).sort((a, b) => a[0] - b[0])[0];
     if (near && near[0] <= 12 && (state.mode !== "marks" || near[1].pending)) {
@@ -836,11 +837,100 @@ function setMode(mode) {
   } else if (mode === "osm") {
     select(null);
     openOsm();
+  } else if (mode === "bumps") {
+    select(null);
+    openBumps();
   } else {
     select(null);
     setView(0, state.data.length_m);
     fitMap();
   }
+}
+
+/* ---------- kasis adayları ---------- */
+
+let bumps = null, spot = null;
+
+const openBumps = guard(async () => {
+  const id = state.ids[0];
+  bumps = spot = null;
+  renderBumps();
+  setView(0, state.data.length_m);
+  fitMap();
+  const found = await api("bumps?" + new URLSearchParams({ id }));
+  if (state.ids[0] !== id || state.mode !== "bumps") return;
+  bumps = found;
+  renderBumps();
+});
+
+const passes = () => `${bumps.passes.length} ${bumps.passes.length === 1 ? "pass" : "passes"}`;
+const foundText = () => (bumps.bumps ? `${bumps.found} of ${bumps.bumps} labelled bumps (${bumps.by_chance} by chance)` : "");
+
+function drawSpots() {
+  for (const [i, item] of (bumps?.spots ?? []).entries()) {
+    const box = element("div", item.label ? null : i + 1, { className: "pin" + (item.label ? "" : " spot") + (item === spot ? " active" : "") });
+    if (item.label) box.append(icon(KINDS[item.label]));
+    L.marker(place(item.metre), { icon: L.divIcon({ html: box, className: "", iconSize: [24, 24] }), title: item.label ?? "", keyboard: false, zIndexOffset: item === spot ? 1000 : -i })
+      .on("click", () => goSpot(item)).addTo(pinLayer);
+  }
+}
+
+function goSpot(item) {
+  if (!item) return;
+  spot = item;
+  select([item.metre, item.metre]);
+  goTo(item.metre, item.metre);
+  renderBumps();
+  document.querySelector("#bump-list [aria-pressed=true]")?.scrollIntoView({ block: "nearest" });
+}
+
+function stepSpot(step) {
+  if (bumps) goSpot(bumps.spots[spot ? bumps.spots.indexOf(spot) + step : 0]);
+}
+
+/** Adayı etiketlemek için aynı yer seçili olarak inceleme sayfasına geçer. */
+function labelSpot() {
+  const metre = spot.metre;
+  setMode("review");
+  select([metre, metre]);
+  goTo(metre, metre);
+}
+
+function renderBumps() {
+  $("bump-count").textContent = bumps ? `${bumps.spots.length} possible bumps` : "";
+  $("bump-found").textContent = bumps ? foundText() : "";
+  $("bump-passes").textContent = bumps ? `${passes()}: ${bumps.passes.map(title).join(", ")}` : "";
+  $("bump-list").replaceChildren(...(bumps?.spots ?? []).map((item, i) => {
+    const row = element("div", null, { className: "item", tabIndex: 0 });
+    row.setAttribute("role", "button");
+    row.setAttribute("aria-pressed", item === spot);
+    row.append(element("span", i + 1, { className: "rank" }), element("span", `${Math.round(item.metre)} m`),
+      item.label ? icon(KINDS[item.label]) : element("span"), element("span", `${item.contrast.toFixed(1)}×`, { className: "strength", title: "Compared with the road around it" }));
+    if (item === spot) {
+      const detail = element("div", null, { className: "detail" });
+      detail.append(element("span", [item.label, item.speed_kmh == null ? null : `${item.speed_kmh.toFixed(0)} km/h`].filter(Boolean).join(" · ")));
+      if (!item.label) {
+        const button = element("button", "Label", { className: "quiet" });
+        button.onclick = (event) => { event.stopPropagation(); labelSpot(); };
+        detail.append(button);
+      }
+      row.append(detail);
+    }
+    row.onclick = () => goSpot(item);
+    row.onkeydown = (event) => { if (event.key === "Enter" && event.target === row) goSpot(item); };
+    return row;
+  }));
+  drawPins();
+}
+
+function bumpReport() {
+  const number = (value, digits) => (value == null ? "-" : value.toFixed(digits));
+  const line = (s) => [Math.round(s.metre), number(s.contrast, 1), s.each.map((v) => number(v, 1)).join(" "), number(s.peak, 1), number(s.speed_kmh, 0), number(s.slowing, 2), number(s.tilt_deg, 1), s.label ?? "-"].join(" | ");
+  return [
+    `road2osm bumps, route ${Math.round(state.data.length_m)} m, ${passes()}, ${bumps.spots.length} spots`, foundText(),
+    "", "metre | contrast | each pass | peak m/s² | km/h | slowing | tilt | label", ...bumps.spots.map(line),
+    ...(bumps.missed.length ? ["", "labelled bumps not found:", ...bumps.missed.map((s) => line({ ...s, label: "bump" }))] : []),
+  ].join("\n");
 }
 
 /* ---------- OSM karşılaştırması ---------- */
@@ -939,7 +1029,7 @@ function renderPasses() {
     button.onclick = () => { state.active = i; render(); };
     return button;
   }));
-  $("compare-list").replaceChildren(...state.recordings.filter((r) => r.id !== state.ids[0]).map((r) => {
+  $("compare-list").replaceChildren(...state.data.others.map((r) => {
     const label = element("label"), box = element("input", null, { type: "checkbox", checked: state.ids.includes(r.id) });
     box.disabled = !box.checked && state.ids.length >= 3;
     box.onchange = guard(() => {
@@ -947,6 +1037,8 @@ function renderPasses() {
       return load(true);
     });
     label.append(box, element("span", title(r.id)));
+    const note = r.same_drive ? "same drive" : r.share >= 0.1 ? `${Math.round(100 * r.share)}%` : "";
+    if (note) label.append(element("em", note));
     return label;
   }));
   $("compare").hidden = state.recordings.length < 2;
@@ -990,12 +1082,12 @@ function report() {
 }
 
 $("copy").onclick = guard(async () => {
-  if (!state.data) return;
-  const { text, place } = report();
+  if (!state.data || (state.mode === "bumps" && !bumps)) return;
+  const { text, place } = state.mode === "bumps" ? { text: bumpReport(), place: "the list" } : report();
   await navigator.clipboard.writeText(text).catch(() => { throw new Error("The browser blocked copying"); });
   toast(`Copied ${place}`);
 });
-$("recording").onchange = guard((event) => { $("toast").hidden = true; state.ids = [event.target.value]; state.active = 0; remember(); return load().then(() => state.mode !== "review" && setMode(state.mode)); });
+$("recording").onchange = guard((event) => { $("toast").hidden = true; state.ids = [event.target.value]; state.active = 0; remember(); renderRecordings(); return load().then(() => state.mode !== "review" && setMode(state.mode)); });
 $("metric").onchange = (event) => { state.metric = event.target.value; renderLegend(); drawRoad(); };
 for (const button of $("length").children) button.onclick = guard(() => { state.length = +button.dataset.value; remember(); return load(true); });
 for (const button of $("mode").children) button.onclick = () => setMode(button.dataset.value);
@@ -1007,10 +1099,37 @@ function setTab(tab) {
 }
 for (const button of $("tabs").children) button.onclick = () => setTab(button.dataset.value);
 
-document.addEventListener("click", (event) => { if (!$("compare").contains(event.target)) $("compare").open = false; });
+document.addEventListener("click", (event) => { for (const menu of [$("compare"), $("naming")]) if (!menu.contains(event.target)) menu.open = false; });
+
+/* ---------- yollar ---------- */
+
+const current = () => state.recordings.find((r) => r.id === state.ids[0]);
+
+/** Kayıt listesi, yollara göre gruplu. */
+function renderRecordings() {
+  const roads = Map.groupBy(state.recordings, (r) => r.road);
+  $("recording").replaceChildren(...[...roads].map(([road, items]) => {
+    const group = element("optgroup", null, { label: road == null ? "No route" : items[0].name ?? `Road ${road}` });
+    group.append(...items.map((r) => element("option", title(r.id), { value: r.id })));
+    return group;
+  }));
+  $("recording").value = state.ids[0];
+  $("naming").hidden = current().road == null;
+  $("road-label").textContent = current().name ?? "";
+}
+
+$("naming").querySelector("summary").prepend(icon("M2.500 13.500l.8-3.300 7.700-7.700 2.500 2.500-7.700 7.700z"));
+$("naming").ontoggle = () => { if ($("naming").open) { $("road-name").value = current().name ?? ""; $("road-name").focus(); } };
+$("road-name").onchange = guard(async () => {
+  state.recordings = await api("roads", { recording: state.ids[0], name: $("road-name").value });
+  renderRecordings();
+});
 document.addEventListener("keydown", (event) => {
   if (!state.data || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.target.matches("input, select")) { if (event.key === "Enter" || event.key === "Escape") event.target.blur(); return; }
+  if (event.target.matches("input, select")) {
+    if (event.key === "Enter" || event.key === "Escape") { event.target.blur(); $("naming").open = false; }
+    return;
+  }
   const number = +event.key;
   if (state.mode === "rate") {
     if (number >= 1 && number <= 5) rate(number);
@@ -1025,6 +1144,10 @@ document.addEventListener("keydown", (event) => {
     else if (event.key === "Delete") deleteMark();
     else if (event.key === "ArrowLeft") stepMark(-1);
     else if (event.key === "ArrowRight") stepMark(1);
+    else return;
+  } else if (state.mode === "bumps") {
+    if (["ArrowDown", "ArrowRight"].includes(event.key)) stepSpot(1);
+    else if (["ArrowUp", "ArrowLeft"].includes(event.key)) stepSpot(-1);
     else return;
   } else if (state.mode === "osm") {
     return;
@@ -1061,7 +1184,6 @@ guard(async () => {
   try { last = JSON.parse(localStorage.getItem("road2osm")) ?? {}; } catch { /* bozuk kayıt yok sayılır */ }
   state.length = [10, 25, 100].includes(last.length) ? last.length : 25;
   state.ids = [state.recordings.some((r) => r.id === last.id) ? last.id : state.recordings[0].id];
-  $("recording").replaceChildren(...state.recordings.map((r) => element("option", title(r.id), { value: r.id })));
-  $("recording").value = state.ids[0];
+  renderRecordings();
   await load();
 })();
