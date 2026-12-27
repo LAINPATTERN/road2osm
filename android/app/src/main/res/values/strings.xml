@@ -23,4 +23,17 @@
     <string name="need_location">Precise location is needed</string>
     <string name="gps_off">Turn on location</string>
     <string name="missing_sensor">This phone lacks a needed sensor</string>
+    <string name="theme_auto">Theme: auto</string>
+    <string name="theme_light">Theme: light</string>
+    <string name="theme_oled">Theme: OLED</string>
+    <string name="shaking">Shaking</string>
+    <string name="score">Score</string>
+    <string name="tilt">Tilt</string>
+    <string name="speed">Speed</string>
+    <string name="turn">turn</string>
+    <string name="calculating">Calculating…</string>
+    <string name="no_score">This recording cannot be scored</string>
+    <string name="back">Back</string>
+    <string name="share">Share</string>
+    <string name="marks">Marks</string>
 </resources>

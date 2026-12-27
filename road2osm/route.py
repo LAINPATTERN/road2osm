@@ -138,8 +138,8 @@ class Route:
         after = np.clip(np.searchsorted(gps_t, t), 1, len(gps_t) - 1)
         known = (t >= gps_t[0]) & (t <= gps_t[-1])
         known &= gps_t[after] - gps_t[after - 1] <= MAX_GAP_S
-        # Rotanın ilk ve son noktasında bekleme sürüş değildir.
-        known &= (at > 0) & (at < self.length)
+        # Rotanın ilk ve son noktasında bekleme sürüş değildir; pay, yuvarlama hatası içindir.
+        known &= (at > 0) & (at < self.length - 1e-6)
         return np.where(known, at, np.nan)
 
     def split(self, recording):

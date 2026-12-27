@@ -57,7 +57,9 @@ python -m road2osm score data/example/car/pass1 data/example/car/pass2
 - **Record** runs on the phone that lies still in the vehicle. Choose the vehicle, start, and do not touch it until the end; the screen can be off.
 - **Mark** runs on a passenger's phone. A tap marks a bump, pothole or surface change; *Rough road* is tapped once where it starts and once where it ends.
 
-Both save a zip in `Download/road2osm` on the phone. Copy it anywhere under `data/`, for example `data/phone/`; the vehicle type is stored inside. In the review app, **Marks** goes through them one by one: click the chart to move a mark to the right place, then press Enter to accept it or Delete to drop it.
+Tap a recording in the list to see its score, tilt, speed and shaking on the phone. The phone computes the same scores as the desktop; the route is drawn without a map, because the app has no internet permission. There is a light theme and a true black one for OLED screens.
+
+Both modes save a zip in `Download/road2osm` on the phone. Copy it anywhere under `data/`, for example `data/phone/`; the vehicle type is stored inside. In the review app, **Marks** goes through them one by one: click the chart to move a mark to the right place, then press Enter to accept it or Delete to drop it.
 
 The app has no internet permission, so it cannot send recordings anywhere by itself. To build it, install the Android SDK and run `./gradlew assembleDebug` in `android/`. On a 9.8 km drive recorded with both apps on the same phone, its scores ranked the 100 m segments almost exactly like Sensor Logger's (rank correlation 0.99) and were 4% higher.
 

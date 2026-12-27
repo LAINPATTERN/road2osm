@@ -3,13 +3,20 @@
 package org.road2osm.recorder
 
 import android.Manifest
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Intent
+import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
+import android.net.Uri
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -31,6 +38,7 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.SensorEventBuilder
+import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSensor
 import org.robolectric.shadows.ShadowSystemClock
@@ -145,6 +153,86 @@ class FlowTest {
         assertNull(state.openRoughRoad)
         assertEquals(3, File(state.folder, "Marks.csv").readLines().size)
         stop()
+    }
+
+    private val long = Archive.Item(Uri.parse("content://media/external/downloads/7"), "2026-12-27_17-03-43_car-loaded.zip", 5_200_000)
+
+    /** Telefonun indirilenler listesi yerine geçer. */
+    private inner class Downloads : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(uri: Uri, columns: Array<String>?, where: String?, values: Array<String>?, order: String?) =
+            MatrixCursor(columns).apply {
+                addRow(arrayOf<Any>(7L, long.name, long.bytes))
+                addRow(arrayOf<Any>(8L, "2026-12-27_17-03-40_marks.zip", 41_000L))
+            }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, where: String?, values: Array<String>?) = 0
+        override fun update(uri: Uri, new: ContentValues?, where: String?, values: Array<String>?) = 0
+    }
+
+    private fun openScore(zip: String) {
+        shadowOf(app.contentResolver).registerInputStream(long.uri, javaClass.getResourceAsStream(zip))
+        activity.get().open(long)
+        for (i in 0 until 400) {
+            Thread.sleep(20)
+            ShadowLooper.idleMainLooper()
+            if (views().any { it is ChartView } || activity.get().screen() == null) return
+        }
+    }
+
+    private fun touch(view: View, part: Float) {
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(0, 0, action, view.width * part, view.height * 0.5f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        ShadowLooper.idleMainLooper()
+    }
+
+    @Test
+    fun scoreScreen() {
+        openScore("/synthetic.zip")
+        val chart = views().first { it is ChartView } as ChartView
+        touch(chart, 0.8f)
+        assertEquals(700.0, chart.cursor!!, 25.0)
+        assertTrue(views().filterIsInstance<TextView>().any { it.text.startsWith("Score ") && "Speed" in it.text })
+        picture("score")
+        press("Tilt"); press("100 m")
+        assertEquals(9, chart.segment(850.0)!!.index + 1)
+        val event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
+        views().first { it is RouteView }.dispatchTouchEvent(event)
+        assertNull(chart.cursor)
+        views().first { it.contentDescription == "Back" }.performClick()
+        ShadowLooper.idleMainLooper()
+        assertNull(activity.get().screen())
+    }
+
+    @Test
+    fun oledIsTrueBlack() {
+        ShadowContentResolver.registerProviderInternal("media", Downloads())
+        press("Theme: auto"); press("Theme: light")
+        assertTrue(button("Dec 27").text.contains("Loaded car"))
+        val root = (activity.get().findViewById<ViewGroup>(android.R.id.content)).getChildAt(0)
+        assertEquals(Color.BLACK, (root.background as ColorDrawable).color)
+        picture("oled-home")
+        openScore("/synthetic.zip")
+        touch(views().first { it is ChartView }, 0.8f)
+        picture("oled-score")
+        views().first { it.contentDescription == "Back" }.performClick()
+        press("Mark")
+        drive(40.0)
+        press("Bump"); press("Rough road")
+        picture("oled-mark")
+        stop()
+    }
+
+    @Test
+    fun badFileReturnsHome() {
+        shadowOf(app.contentResolver).registerInputStream(long.uri, "not a zip".byteInputStream())
+        activity.get().open(long)
+        for (i in 0 until 100) { Thread.sleep(20); ShadowLooper.idleMainLooper() }
+        assertNull(activity.get().screen())
     }
 
     @Test

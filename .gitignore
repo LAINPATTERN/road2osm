@@ -40,3 +40,6 @@ __pycache__/
 *.apk
 *.jks
 *.keystore
+
+# Yapay test kaydı; gerçek yer içermez
+!/android/app/src/test/resources/synthetic.zip

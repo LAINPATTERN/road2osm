@@ -4,12 +4,12 @@
 package org.road2osm.recorder
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -22,6 +22,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.format.DateUtils
+import android.text.format.Formatter
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -33,6 +35,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -108,14 +112,15 @@ class MainActivity : Activity() {
 
     /* ---------- ekranlar ---------- */
 
-    private fun screen(): Any? = RecorderService.state?.mode
+    internal fun screen(): Any? = RecorderService.state?.mode ?: viewing
 
     private fun build() {
         shown = screen()
         refresh = {}
         files = null
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        look = if (night) DARK else LIGHT
+        val system = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val night = when (getPreferences(MODE_PRIVATE).getInt("theme", 0)) { 1 -> false; 2 -> true; else -> system }
+        look = if (night) OLED else LIGHT
         root.setBackgroundColor(look.page)
         if (Build.VERSION.SDK_INT >= 30) {
             val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
@@ -125,10 +130,12 @@ class MainActivity : Activity() {
         if (shown == RecorderService.Mode.MARK) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root.removeAllViews()
+        handleBack(shown is Archive.Item)
         root.addView(
             when (shown) {
                 RecorderService.Mode.RECORD -> recordScreen()
                 RecorderService.Mode.MARK -> markScreen()
+                is Archive.Item -> scoreScreen(viewing!!)
                 else -> homeScreen()
             }
         )
@@ -136,7 +143,15 @@ class MainActivity : Activity() {
     }
 
     private fun homeScreen() = column(20) {
-        addView(label(getString(R.string.app_name), 26f, bold = true), fill(bottom = 24))
+        addView(row {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(getString(R.string.app_name), 26f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            val theme = getPreferences(MODE_PRIVATE).getInt("theme", 0)
+            addView(button(getString(THEMES[theme]), 13f) {
+                getPreferences(MODE_PRIVATE).edit().putInt("theme", (theme + 1) % THEMES.size).apply()
+                build()
+            }, LinearLayout.LayoutParams(-2, dp(40)))
+        }, fill(bottom = 24))
         val choices = Vehicle.entries.map { choice ->
             button(getString(NAMES.getValue(choice)), 15f) {
                 vehicle = choice
@@ -184,7 +199,7 @@ class MainActivity : Activity() {
             addView(undo, LinearLayout.LayoutParams(dp(120), dp(56)))
         }, fill(bottom = 12))
         val buttons = Kind.entries.map { kind ->
-            button("", 24f) {
+            button("", 24f, picture = PICTURES.getValue(kind)) {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 RecorderService.running?.mark(kind)
             }
@@ -234,10 +249,139 @@ class MainActivity : Activity() {
         val list = files ?: return
         list.removeAllViews()
         for (item in Archive.list(this).take(30)) {
-            val size = String.format(Locale.getDefault(), "%.1f MB", item.bytes / 1e6)
-            val view = button("${item.name.removeSuffix(".zip")}   $size", 14f) { share(item) }
+            val view = button("${title(item)}\n${Formatter.formatShortFileSize(this, item.bytes)}", 14f) {
+                if (item.isMarks) share(item) else open(item)
+            }
             view.gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            list.addView(view, fill(52, 8))
+            list.addView(row {
+                addView(view, LinearLayout.LayoutParams(0, -1, 1f))
+                addView(shareButton(item), LinearLayout.LayoutParams(dp(60), -1).apply { leftMargin = dp(8) })
+            }, fill(60, 8))
+        }
+    }
+
+    private fun title(item: Archive.Item): String {
+        val date = item.date ?: return item.name
+        val type = if (item.isMarks) getString(R.string.marks) else item.vehicle?.let { getString(NAMES.getValue(it)) } ?: ""
+        return "${DateUtils.formatDateTime(this, date.time, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)}  $type"
+    }
+
+    private fun shareButton(item: Archive.Item) = button("", 1f, picture = R.drawable.share) { share(item) }
+        .apply { contentDescription = getString(R.string.share) }
+
+    /* ---------- puan ekranı ---------- */
+
+    private var viewing: Archive.Item? = null
+    private var drive: Drive? = null
+    private var metric = Metric.SCORE
+    private var length = 25
+
+    internal fun open(item: Archive.Item) {
+        viewing = item
+        drive = null
+        build()
+        val context = applicationContext
+        Thread {
+            val found = try {
+                context.contentResolver.openInputStream(item.uri)?.use { Drive.read(it) }
+            } catch (error: Exception) {
+                null
+            } catch (error: OutOfMemoryError) {
+                null
+            }
+            handler.post {
+                if (viewing != item) return@post
+                if (found == null) {
+                    close()
+                    toast(R.string.no_score)
+                } else {
+                    drive = found
+                    build()
+                }
+            }
+        }.start()
+    }
+
+    private fun close() {
+        viewing = null
+        drive = null
+        build()
+    }
+
+    private var backCallback: Any? = null
+
+    /** Puan ekranında geri tuşu ana ekrana döner; öteki ekranlarda sistemin davranışı kalır. */
+    private fun handleBack(on: Boolean) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val callback = backCallback as OnBackInvokedCallback?
+        if (on && callback == null) {
+            backCallback = OnBackInvokedCallback { close() }.also {
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
+            }
+        } else if (!on && callback != null) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+            backCallback = null
+        }
+    }
+
+    /** Android 12 ve öncesi; yeni sürümlerde handleBack çalışır. */
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (shown is Archive.Item) close() else super.onBackPressed()
+    }
+
+    private fun scoreScreen(item: Archive.Item) = column(12) {
+        addView(row {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(button("", 1f, picture = R.drawable.back) { close() }.apply { contentDescription = getString(R.string.back) },
+                LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(label(title(item), 15f, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+            addView(shareButton(item), LinearLayout.LayoutParams(dp(48), dp(48)))
+        }, fill(bottom = 8))
+        val drive = drive
+        if (drive == null) {
+            addView(label(getString(R.string.calculating), 16f, faint = true).centered(), LinearLayout.LayoutParams(-1, 0, 1f))
+            return@column
+        }
+        val map = RouteView(context, drive, look)
+        val chart = ChartView(context, drive, look, Metric.entries.map { getString(it.title) }, getString(R.string.shaking), getString(R.string.turn))
+        val place = label("", 15f, bold = true)
+        val values = label("", 15f, faint = true)
+        val metrics = Metric.entries.map { choice -> button(getString(choice.title), 14f) { metric = choice; refresh() } }
+        val lengths = listOf(25, 100).map { choice -> button("$choice m", 14f) { length = choice; refresh() } }
+        val selected = { metre: Double? ->
+            val segment = metre?.let { chart.segment(it) }
+            place.text = if (metre == null) String.format(Locale.getDefault(), "%.1f km", drive.length / 1000) else "${metre.toInt()} m"
+            values.text = when {
+                metre == null -> ""
+                segment == null -> "–"
+                else -> Metric.entries.joinToString("   ") { "${getString(it.title)} ${it.text(segment, getString(R.string.turn))}" }
+            }
+        }
+        val move = { metre: Double? -> map.cursor = metre; chart.cursor = metre; selected(metre) }
+        map.onPick = move
+        chart.onPick = move
+        addView(map, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(row {
+            metrics.forEachIndexed { i, view -> addView(view, share(40, if (i > 0) 6 else 0)) }
+            lengths.forEachIndexed { i, view -> addView(view, share(40, if (i > 0) 6 else 18)) }
+        }, fill(bottom = 10))
+        addView(row { addView(place, LinearLayout.LayoutParams(dp(76), -2)); addView(values) }, fill(bottom = 6))
+        addView(chart, LinearLayout.LayoutParams(-1, 0, 1.25f))
+        var drawn = 0
+        refresh = {
+            metrics.forEachIndexed { i, view -> paint(view, Metric.entries[i] == metric) }
+            lengths.forEachIndexed { i, view -> paint(view, listOf(25, 100)[i] == length) }
+            if (drawn != length) {
+                val segments = drive.segments(length.toDouble())
+                chart.show(segments, length.toDouble())
+                map.show(segments, length.toDouble())
+                drawn = length
+                selected(chart.cursor)
+            }
+            map.metric = metric
         }
     }
 
@@ -290,8 +434,6 @@ class MainActivity : Activity() {
 
     /* ---------- görünüm parçaları ---------- */
 
-    private class Look(val page: Int, val surface: Int, val ink: Int, val faint: Int, val line: Int)
-
     private var look = LIGHT
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -317,8 +459,13 @@ class MainActivity : Activity() {
 
     private fun TextView.centered() = apply { gravity = Gravity.CENTER }
 
-    private fun button(text: String, size: Float, strong: Boolean = false, action: (View) -> Unit) =
-        label(text, size, bold = true).centered().apply {
+    private fun button(text: String, size: Float, strong: Boolean = false, picture: Int = 0, action: (View) -> Unit): TextView =
+        PictureButton(this, if (picture == 0) null else getDrawable(picture)!!.mutate()).apply {
+            this.text = text
+            textSize = size
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
+            gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0)
             isClickable = true
             isFocusable = true
@@ -332,16 +479,21 @@ class MainActivity : Activity() {
         view.tag = strong
         val shape = GradientDrawable().apply {
             cornerRadius = dp(16).toFloat()
-            setColor(if (strong) look.ink else look.surface)
-            if (!strong) setStroke(dp(1), look.line)
+            setColor(if (strong) look.strong else look.surface)
+            setStroke(dp(1), if (strong) look.strongLine else look.line)
         }
         view.background = RippleDrawable(ColorStateList.valueOf(0x33888888), shape, null)
-        view.setTextColor(if (strong) look.page else look.ink)
+        val ink = if (strong) look.onStrong else look.ink
+        view.setTextColor(ink)
+        (view as? PictureButton)?.picture?.setTint(ink)
     }
 
     private companion object {
-        val LIGHT = Look(Color.rgb(0xf4, 0xf4, 0xf2), Color.WHITE, Color.rgb(0x19, 0x19, 0x19), Color.rgb(0x5f, 0x5f, 0x5f), Color.rgb(0xdc, 0xdc, 0xd8))
-        val DARK = Look(Color.rgb(0x0f, 0x0f, 0x0f), Color.rgb(0x1e, 0x1e, 0x1e), Color.rgb(0xef, 0xef, 0xef), Color.rgb(0xa8, 0xa8, 0xa8), Color.rgb(0x38, 0x38, 0x38))
+        val THEMES = listOf(R.string.theme_auto, R.string.theme_light, R.string.theme_oled)
+        val PICTURES = mapOf(
+            Kind.BUMP to R.drawable.kind_bump, Kind.POTHOLE to R.drawable.kind_pothole,
+            Kind.ROUGH_ROAD to R.drawable.kind_rough_road, Kind.SURFACE_CHANGE to R.drawable.kind_surface_change
+        )
         val NAMES = mapOf(Vehicle.CAR to R.string.car, Vehicle.CAR_LOADED to R.string.car_loaded, Vehicle.BICYCLE to R.string.bicycle)
         val KINDS = mapOf(
             Kind.BUMP to R.string.bump, Kind.POTHOLE to R.string.pothole,

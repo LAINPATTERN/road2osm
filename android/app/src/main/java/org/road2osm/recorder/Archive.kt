@@ -11,10 +11,24 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 import java.io.IOException
+import java.text.ParseException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Biten kayıtlar: Download/road2osm klasöründeki zip dosyaları. */
 object Archive {
-    data class Item(val uri: Uri, val name: String, val bytes: Long)
+    data class Item(val uri: Uri, val name: String, val bytes: Long) {
+        /** Dosya adı: 2026-12-27_17-03-43_car-loaded.zip; başka bir adla gelirse null. */
+        val date: Date? get() = try {
+            SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).parse(name)
+        } catch (error: ParseException) {
+            null
+        }
+        private val type get() = name.removeSuffix(".zip").substringAfterLast('_')
+        val vehicle get() = Vehicle.entries.find { it.id == type }
+        val isMarks get() = type == "marks"
+    }
 
     private val directory = "${Environment.DIRECTORY_DOWNLOADS}/road2osm/"
     private val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI

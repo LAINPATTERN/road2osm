@@ -22,4 +22,17 @@
     <string name="need_location">Kesin konum izni gerekli</string>
     <string name="gps_off">Konumu aç</string>
     <string name="missing_sensor">Bu telefonda gerekli bir sensör yok</string>
+    <string name="theme_auto">Tema: otomatik</string>
+    <string name="theme_light">Tema: açık</string>
+    <string name="theme_oled">Tema: OLED</string>
+    <string name="shaking">Sarsıntı</string>
+    <string name="score">Puan</string>
+    <string name="tilt">Eğim</string>
+    <string name="speed">Hız</string>
+    <string name="turn">viraj</string>
+    <string name="calculating">Hesaplanıyor…</string>
+    <string name="no_score">Bu kayıt puanlanamıyor</string>
+    <string name="back">Geri</string>
+    <string name="share">Paylaş</string>
+    <string name="marks">İşaretler</string>
 </resources>
