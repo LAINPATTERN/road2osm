@@ -120,6 +120,14 @@ Opens a page in the browser with the recordings in `data/`: a map, charts along 
 
 Labels are stored with their coordinates in `data/labels.json`, so they also appear on other recordings of the same road, in either direction. The page is only reachable from your own computer. Map images come from openstreetmap.org, which can therefore see which area you are looking at; recordings and labels are never sent.
 
+### Finding speed bumps
+
+```
+python -m road2osm bumps data/car-loaded/pass1.zip data/car-loaded/pass2.zip
+```
+
+Looks for short jolts that stand out from the road around them in every pass, and reports how many of your labelled bumps are among them compared with random guessing. This is an experiment: it cannot yet tell a speed bump from a pothole. The output contains no coordinates.
+
 ### How the score works
 
 The score is the RMS vertical acceleration between 1 and 20 Hz, in m/s², scaled to a speed of 30 km/h. It assumes that shaking grows with speed to the power 0.85. That value was measured from two passes of the same road with one loaded car (0.87, 90% interval 0.77 to 0.97); other vehicles may differ.

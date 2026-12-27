@@ -112,7 +112,7 @@ def tilt(recording, at, usable):
     return grid, np.where(turned > SHARP_TURN_DEG, np.nan, lean)
 
 
-def _speed_kmh(route, recording):
+def speeds(route, recording):
     """Her ivme ölçümünde rota üzerindeki yer (metre) ve hız; bilinmiyorsa NaN."""
     t = recording.acc_t
     at = route.positions(recording)
@@ -133,7 +133,7 @@ def stopped(route, recording):
     Dururken yol sarsmaz; kalan titreşim motordan ve sensördendir. Puanlar buna
     yakınsa yolu değil motoru ölçüyoruz demektir.
     """
-    _, speed = _speed_kmh(route, recording)
+    _, speed = speeds(route, recording)
     still = (speed < MIN_SPEED_KMH / 2) & ~handled(recording)
     seconds = float(still.sum() * np.median(np.diff(recording.acc_t)))
     if not still.any():
@@ -159,7 +159,7 @@ def consistency(first, second):
 def scores(route, recording):
     """Parça sırasından puana sözlük; güvenilir ölçülemeyen parçalar olmaz."""
     t = recording.acc_t
-    at, speed = _speed_kmh(route, recording)
+    at, speed = speeds(route, recording)
     usable = (speed >= MIN_SPEED_KMH) & ~handled(recording)
     shake = band_pass(t, vertical(recording))
     grid, lean = np.empty(0), np.empty(0)
