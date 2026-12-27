@@ -2,7 +2,7 @@
 
 An experiment that extracts road properties from a phone's GPS, accelerometer and gyroscope recordings and turns them into **suggestions** for [OpenStreetMap](https://www.openstreetmap.org).
 
-> **Status:** Early stage. It reads recordings, splits the road into 100 m segments and gives each segment a roughness score. On the first real recording the scores broadly matched the driver's memory of the road; they have not been checked with repeated passes yet.
+> **Status:** Early stage. It reads recordings, splits the road into 100 m segments and gives each segment a roughness score. Two passes of the same 9.8 km route with the same load ranked its 25 m segments almost the same way (rank correlation 0.91; 0.82 with the effect of speed removed).
 
 ## Idea
 
@@ -21,7 +21,7 @@ road2osm never writes to OpenStreetMap on its own. It only produces suggestions;
 1. **Record:** Drive the same route several times in the same direction, adding passes over time. Passes at different speeds are useful.
 2. **Split:** Divide the road into 100 m segments that cover the same place in every pass. *(done)*
 3. **Score:** Give each segment a roughness score corrected for speed. Stops and moments when the phone was moved are left out. *(first version done)*
-4. **Consistency:** Check whether a segment gets a similar score in every pass. *(calculation done, waiting for a second real pass)*
+4. **Consistency:** Check whether a segment gets a similar score in every pass. *(good for two passes with one car)*
 5. **Compare:** Compare the scores with ratings made by eye without seeing the scores.
 6. **Suggest:** Use the result as a hint for the OSM [`smoothness`](https://wiki.openstreetmap.org/wiki/Key:smoothness) tag. That tag describes which vehicles can use the road, not how much it shakes, so a human decides.
 
@@ -122,7 +122,7 @@ Labels are stored with their coordinates in `data/labels.json`, so they also app
 
 ### How the score works
 
-The score is the RMS vertical acceleration between 1 and 20 Hz, in m/s², scaled to a speed of 30 km/h. It assumes that shaking grows with the square root of speed, which holds for general roughness in a simple suspension model. Isolated potholes do not follow this rule exactly: a very slow pass can score too low. The assumption still has to be checked with real passes at different speeds.
+The score is the RMS vertical acceleration between 1 and 20 Hz, in m/s², scaled to a speed of 30 km/h. It assumes that shaking grows with speed to the power 0.85. That value was measured from two passes of the same road with one loaded car (0.87, 90% interval 0.77 to 0.97); other vehicles may differ.
 
 **Tilt** is shown next to the score: how much the car's nose and sides move up and down (RMS, in degrees), from the gyroscope. Slopes longer than about 20 m are removed. A car crossing a pothole slowly shakes little but still tilts, so tilt can show bad road that the score misses. Sharp turns are left out and shown as `turn`. Braking and a sudden start of a slope still cause some tilt. It is not part of the score yet.
 

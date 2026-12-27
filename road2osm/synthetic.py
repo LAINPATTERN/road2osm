@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .roughness import SPEED_EXPONENT
 from .route import EARTH_RADIUS_M
 
 LAT0, LON0 = 40.0, -40.0
@@ -50,7 +51,7 @@ def write_recording(
     handled_at: telefonun elle çevrildiği an (saniye) ya da None.
     tilt: s metrede arabanın burnunun açısını (derece) veren işlev.
     turn: s metrede arabanın yönünü (derece) veren işlev; yalnızca jiroskobu etkiler.
-    Sarsıntı hızın kareköküyle artan gürültüdür; gerçek bir süspansiyon benzetimi değildir.
+    Sarsıntı, puanın varsaydığı gibi hızla artan gürültüdür; gerçek bir süspansiyon benzetimi değildir.
     """
     rng = np.random.default_rng(seed)
     path = path or (lambda s: road_xy(s, length))
@@ -72,7 +73,7 @@ def write_recording(
     noise = rng.normal(size=(len(acc_t), 3))
     # x, y: fren ve viraj (yatay); z: yolun sarsıntısı (dikey)
     car = noise * [1.0, 1.0, 0.0]
-    car[:, 2] = noise[:, 2] * level * np.sqrt(speed_kmh / 30) * moving
+    car[:, 2] = noise[:, 2] * level * (speed_kmh / 30) ** SPEED_EXPONENT * moving
     # Telefon rastgele bir yönde durur.
     phone, _ = np.linalg.qr(rng.normal(size=(3, 3)))
     acc = car @ phone

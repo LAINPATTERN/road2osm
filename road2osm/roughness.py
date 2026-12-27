@@ -6,10 +6,10 @@
 Puan, dikey ivmenin 1-20 Hz arasındaki etkin (RMS) değeridir (m/s²), 30 km/sa
 hızda geçilmiş gibi düzeltilmiş hali. Büyük puan daha çok sarsıntı demektir.
 
-Hız düzeltmesi: pürüzlü bir yolda RMS ivme kabaca hızın kareköküyle artar
-(ISO 8608 yol modeli). Bu bir başlangıç varsayımıdır; aynı yerden farklı hızla
-geçilmiş kayıtlar birikince onlarla sınanmalıdır. Tekil çukurlar bu kurala tam
-uymaz: çok yavaş geçilince puan olduğundan düşük çıkabilir.
+Hız düzeltmesi: RMS ivmenin hızın 0,85. kuvvetiyle arttığı kabul edilir. Değer, aynı
+yükle aynı yoldan geçilmiş iki gerçek kayıttan ölçüldü (0,87; %90 aralık 0,77-0,97).
+ISO 8608 yol modelinin verdiği karekök (0,5) hızlı geçişe yüksek puan veriyordu.
+Tek araçla ölçüldü; başka araç ve bisiklet için yeniden bakılmalıdır.
 """
 
 from dataclasses import dataclass
@@ -19,7 +19,7 @@ import numpy as np
 from .recording import RecordingError
 
 REFERENCE_KMH = 30.0
-SPEED_EXPONENT = 0.5
+SPEED_EXPONENT = 0.85
 BAND_HZ = (1.0, 20.0)  # altı yokuş ve fren, üstü motor titreşimi
 # Bundan yavaşı duruş sayılır. Düşük tutulur: çok bozuk yerden yürüme hızında geçilir,
 # o ölçümler atılırsa en kötü yerler puana girmez.
